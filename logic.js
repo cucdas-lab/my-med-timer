@@ -88,6 +88,20 @@ export function recordDose(prev, time, now = Date.now()) {
   const sched = scheduleFor(state);
   const dose = { id: newId(), time: iso(ms(time)), recordedAt: iso(now) };
   state.doses.push(dose);
+  // 가장 최근 복용보다 예전 기록을 나중에 넣은 경우: 이력에만 추가하고 일정은 그대로 둔다
+  if (state.lastActualDoseTime && ms(dose.time) < ms(state.lastActualDoseTime)) {
+    state.cycles.push({
+      id: newId(),
+      status: STATUS.TAKEN,
+      doseId: dose.id,
+      targetTime: null,
+      windowStart: null,
+      windowEnd: null,
+      backfilled: true,
+      recordedAt: iso(now),
+    });
+    return state;
+  }
   state.cycles.push({
     id: newId(),
     status: STATUS.TAKEN,

@@ -68,7 +68,9 @@ function render() {
 
   const doseById = Object.fromEntries(state.doses.map((d) => [d.id, d]));
   $("history").innerHTML = "";
-  [...state.cycles].reverse().forEach((c) => {
+  // 입력 순서가 아니라 시간순(최근이 위)으로 보여준다
+  const cycleTime = (c) => new Date((c.doseId && doseById[c.doseId]?.time) || c.targetTime || c.recordedAt).getTime();
+  [...state.cycles].sort((a, b) => cycleTime(b) - cycleTime(a)).forEach((c) => {
     const li = document.createElement("li");
     const dose = c.doseId && doseById[c.doseId];
     if (c.status === STATUS.TAKEN && dose) {

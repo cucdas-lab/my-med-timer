@@ -174,3 +174,17 @@ test("G3: 실제 복용시간 수정 → 수정된 시간 기준 금식 안내",
   assert.equal(n.postDoseFastingEnd, kst("12-18T10:15"));
   assert.equal(n.nextFastingStart, kst("12-19T07:15"));
 });
+
+test("H: 최근 기록 뒤에 예전 기록을 넣어도 가장 최근 복용 기준 유지", () => {
+  const a = afterA(); // 12/17 08:00
+  const s = recordDose(a, kst("12-16T08:00"), kst("12-18T08:30"));
+  assert.equal(s.lastActualDoseTime, kst("12-17T08:00"));
+  assert.equal(s.finalTargetDoseTime, kst("12-18T08:00"));
+  assert.equal(s.nextCycleIntervalHours, 24);
+  assert.equal(s.timingNotice, null);
+  assert.equal(s.doses.length, 2);
+  assert.equal(s.cycles.at(-1).backfilled, true);
+  // 이후 정상 복용은 그대로 동작
+  const t = recordDose(s, kst("12-18T08:10"), kst("12-18T08:31"));
+  assert.equal(t.finalTargetDoseTime, kst("12-19T08:10"));
+});
