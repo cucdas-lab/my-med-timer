@@ -107,9 +107,15 @@ function renderCountdown() {
 // 알림: 상태가 바뀔 때마다 전부 지우고 다시 건다
 async function notify(title, body) {
   if (!("Notification" in window) || Notification.permission !== "granted") return;
-  const reg = await navigator.serviceWorker?.getRegistration();
-  if (reg) reg.showNotification(title, { body, icon: "icon.svg", tag: title });
-  else new Notification(title, { body });
+  try {
+    // 안드로이드 크롬은 서비스워커를 통해서만 알림을 띄울 수 있다
+    const reg = navigator.serviceWorker &&
+      await Promise.race([navigator.serviceWorker.ready, new Promise((r) => setTimeout(r, 3000))]);
+    if (reg) await reg.showNotification(title, { body, icon: "icon.svg", tag: title });
+    else new Notification(title, { body });
+  } catch (e) {
+    console.warn("알림 실패", e);
+  }
 }
 function rescheduleAlerts() {
   alertTimers.forEach(clearTimeout);
@@ -118,8 +124,27 @@ function rescheduleAlerts() {
     return delay < 2 ** 31 ? setTimeout(() => { notify(a.title, a.body); tick(); }, delay) : null;
   });
 }
+// 알림 권한 상태를 버튼과 안내로 보여준다
+const NOTIFY_HELP = {
+  unsupported: "이 화면에서는 알림을 쓸 수 없어요. Claude나 GitHub 앱 안에서 열었다면 오른쪽 위 메뉴에서 <b>Chrome에서 열기</b>를 눌러 주세요.",
+  denied: "알림이 차단돼 있어요. 크롬 주소창 왼쪽 아이콘 → <b>권한</b> → <b>알림</b>을 허용으로 바꾼 뒤 이 화면을 새로고침해 주세요.",
+  default: "알림 허용 창이 뜨지 않았어요. 주소창 왼쪽 아이콘 → <b>권한</b> → <b>알림</b>을 허용해 주세요. Claude나 GitHub 앱 안에서 열었다면 <b>Chrome에서 열기</b>로 열어 주세요.",
+  granted: "알림이 켜졌어요. 테스트 알림을 보냈어요.",
+};
+function notifyPermission() {
+  if (!("Notification" in window) || !window.isSecureContext) return "unsupported";
+  return Notification.permission;
+}
 function updateNotifyBtn() {
-  $("notifyBtn").hidden = !("Notification" in window) || Notification.permission === "granted";
+  const p = notifyPermission();
+  $("notifyBtn").hidden = p === "granted";
+  $("notifyBtn").textContent = p === "denied" ? "알림 꺼짐" : "알림 켜기";
+}
+function showNotifyStatus(p) {
+  $("notifyStatus").innerHTML = NOTIFY_HELP[p];
+  $("notifyStatus").className = p === "granted" ? "notice info" : "notice";
+  $("notifyStatus").hidden = false;
+  if (p === "granted") setTimeout(() => { $("notifyStatus").hidden = true; }, 8000);
 }
 
 function openEdit(dose) {
@@ -148,7 +173,18 @@ $("adjustBtn").onclick = () => {
 };
 $("resetAdjustBtn").onclick = () => { if (state.adjustedTargetDoseTime) commit(adjustTarget(state, null)); };
 $("timingNoticeClose").onclick = () => commit(dismissTimingNotice(state));
-$("notifyBtn").onclick = async () => { await Notification.requestPermission(); updateNotifyBtn(); rescheduleAlerts(); };
+$("notifyBtn").onclick = async () => {
+  let p = notifyPermission();
+  if (p === "default") {
+    try { p = await Notification.requestPermission(); } catch { p = notifyPermission(); }
+  }
+  updateNotifyBtn();
+  showNotifyStatus(p);
+  if (p === "granted") {
+    await notify("My Med Timer", "알림이 켜졌어요. 금식 시작과 복약 가능시간을 알려드릴게요.");
+    rescheduleAlerts();
+  }
+};
 document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
