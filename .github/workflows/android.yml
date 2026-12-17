@@ -1,0 +1,87 @@
+# main에 올릴 때마다 테스트 후 안드로이드 APK를 만들어 Releases에 올린다.
+# 최신 APK: https://github.com/cucdas-lab/my-med-timer/releases/latest/download/my-med-timer.apk
+name: Android APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: android-actions/setup-android@v3
+
+      - run: npm ci
+      - run: npm test
+      - run: npm run android:sync
+
+      # 서명 키: 처음 한 번 만들어 KEYSTORE_PASSWORD로 암호화해 저장소에 저장하고, 이후에는 풀어서 쓴다.
+      # 키 원본은 저장소에 올라가지 않는다.
+      - name: Prepare signing key
+        run: |
+          if [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::error::저장소 Settings > Secrets and variables > Actions에 KEYSTORE_PASSWORD를 추가해 주세요."
+            exit 1
+          fi
+          ENC=android/keystore/my-med-timer.jks.enc
+          KS="$RUNNER_TEMP/release.jks"
+          if [ -f "$ENC" ]; then
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in "$ENC" -out "$KS" -pass env:KEYSTORE_PASSWORD
+          else
+            keytool -genkeypair -keystore "$KS" -storepass "$KEYSTORE_PASSWORD" -keypass "$KEYSTORE_PASSWORD" \
+              -alias my-med-timer -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=My Med Timer"
+            mkdir -p android/keystore
+            openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in "$KS" -out "$ENC" -pass env:KEYSTORE_PASSWORD
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add "$ENC"
+            git commit -m "서명 키 저장 (암호화됨) [skip ci]"
+            git push
+          fi
+          echo "KEYSTORE_FILE=$KS" >> "$GITHUB_ENV"
+
+      - name: Build APK
+        working-directory: android
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: Rename APK
+        run: cp android/app/build/outputs/apk/release/app-release.apk my-med-timer.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: my-med-timer-apk
+          path: my-med-timer.apk
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: My Med Timer 1.0.${{ github.run_number }}
+          body: |
+            안드로이드 앱 파일입니다. my-med-timer.apk를 폰에서 내려받아 설치하세요.
+            커밋: ${{ github.sha }}
+          files: my-med-timer.apk
+          make_latest: true

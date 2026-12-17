@@ -227,3 +227,16 @@ test("J: 알림 종류 선택과 금식 시작 미리 알림", () => {
   mem.setItem("myMedTimer.alertSettings.v1", "{\"preFastMinutes\":999}");
   assert.equal(loadAlertSettings(mem).preFastMinutes, 0);
 });
+
+test("K: 앱이 꺼져 있어도 놓친 경우의 다음 주기(+48시간) 알림을 미리 예약", () => {
+  const a = afterA(); // 12/17 08:00 복용 → 목표 12/18 08:00
+  const all = upcomingAlerts(a, kst("12-17T20:00"), defaultAlertSettings(), 1);
+  const later = all.filter((x) => x.ifMissed);
+  assert.equal(later.find((x) => x.key === "fastStart+").at, kst("12-19T06:00"));
+  assert.equal(later.find((x) => x.key === "target+").at, kst("12-19T08:00"));
+  // 상태는 바뀌지 않음 (자동 기록 없음)
+  assert.equal(a.cycles.length, 1);
+  assert.equal(a.previousCycleStatus, STATUS.TAKEN);
+  // 기본값(0)은 기존과 같음
+  assert.equal(upcomingAlerts(a, kst("12-17T20:00")).some((x) => x.ifMissed), false);
+});

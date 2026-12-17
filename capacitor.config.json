@@ -1,0 +1,11 @@
+{
+  "appId": "io.github.cucdaslab.mymedtimer",
+  "appName": "My Med Timer",
+  "webDir": "www",
+  "plugins": {
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_clock",
+      "iconColor": "#1f6f5c"
+    }
+  }
+}

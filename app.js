@@ -3,6 +3,7 @@ import {
   scheduleFor, upcomingAlerts, STATUS, deviationText, dismissTimingNotice, doseInputCheck, targetInputCheck, ALERT_KINDS,
 } from "./logic.js";
 import { loadState, saveState, loadAlertSettings, saveAlertSettings } from "./storage.js";
+import { isNative, nativeSetup, nativePermissionStatus, nativeRequestPermissions, nativeSchedule, nativeNotifyNow } from "./native.js";
 
 const $ = (id) => document.getElementById(id);
 const fmt = (v) => v ? new Date(v).toLocaleString("ko-KR", { month: "numeric", day: "numeric", weekday: "short", hour: "2-digit", minute: "2-digit" }) : "-";
@@ -109,6 +110,10 @@ function renderCountdown() {
 
 // 알림: 상태가 바뀔 때마다 전부 지우고 다시 건다
 async function notify(title, body) {
+  if (isNative) {
+    try { await nativeNotifyNow(title, body); } catch (e) { console.warn("알림 실패", e); }
+    return;
+  }
   if (!("Notification" in window) || Notification.permission !== "granted") return;
   try {
     // 안드로이드 크롬은 서비스워커를 통해서만 알림을 띄울 수 있다
@@ -122,10 +127,16 @@ async function notify(title, body) {
 }
 function rescheduleAlerts() {
   alertTimers.forEach(clearTimeout);
-  const alerts = upcomingAlerts(state, Date.now(), alertSettings);
+  alertTimers = [];
+  // 앱: 폰 시스템 알람에 예약 (앱이 꺼져도 울림). 놓쳤을 때 이어질 다음 주기까지 미리 예약한다.
+  const alerts = upcomingAlerts(state, Date.now(), alertSettings, isNative ? 2 : 0);
   $("alertNext").textContent = alerts.length
     ? "다음 알림: " + alerts.slice(0, 3).map((a) => `${fmt(a.at)} ${a.title}`).join(", ")
     : "예정된 알림이 없어요";
+  if (isNative) {
+    nativeSchedule(alerts).catch((e) => console.warn("알림 예약 실패", e));
+    return;
+  }
   alertTimers = alerts.map((a) => {
     const delay = new Date(a.at).getTime() - Date.now();
     return delay < 2 ** 31 ? setTimeout(() => { notify(a.title, a.body); tick(); }, delay) : null;
@@ -142,7 +153,23 @@ function notifyPermission() {
   if (!("Notification" in window) || !window.isSecureContext) return "unsupported";
   return Notification.permission;
 }
+// 앱: 알림 권한과 "알람 및 리마인더"(정확한 시간) 권한
+const BATTERY_HELP = "정확히 울리게 하려면 폰 <b>설정 → 애플리케이션 → My Med Timer → 배터리</b>에서 <b>제한 없음</b>(삼성은 '최적화 안 함')으로 바꿔 주세요.";
+function nativeHelp(s) {
+  if (s.notifications !== "granted") return "알림이 꺼져 있어요. 폰 <b>설정 → 애플리케이션 → My Med Timer → 알림</b>을 켜 주세요.";
+  if (s.exactAlarm !== "granted") return "<b>알람 및 리마인더</b> 권한이 꺼져 있어 알림이 몇 분 늦을 수 있어요. 폰 설정 → 애플리케이션 → My Med Timer에서 켜 주세요. " + BATTERY_HELP;
+  return "알림이 켜졌어요. 테스트 알림을 보냈어요. " + BATTERY_HELP;
+}
+async function updateNativeNotifyBtn() {
+  const s = await nativePermissionStatus();
+  const ok = s.notifications === "granted" && s.exactAlarm === "granted";
+  $("notifyBtn").hidden = ok;
+  $("notifyBtn").textContent = "알림 권한 설정";
+  return s;
+}
+
 function updateNotifyBtn() {
+  if (isNative) { updateNativeNotifyBtn().catch(() => {}); return; }
   const p = notifyPermission();
   $("notifyBtn").hidden = p === "granted";
   $("notifyBtn").textContent = p === "denied" ? "알림 꺼짐" : "알림 켜기";
@@ -215,6 +242,16 @@ $("preFast").onchange = () => {
 renderAlertSettings();
 $("timingNoticeClose").onclick = () => commit(dismissTimingNotice(state));
 $("notifyBtn").onclick = async () => {
+  if (isNative) {
+    const st = await nativeRequestPermissions();
+    await updateNativeNotifyBtn();
+    $("notifyStatus").innerHTML = nativeHelp(st);
+    $("notifyStatus").className = st.notifications === "granted" && st.exactAlarm === "granted" ? "notice info" : "notice";
+    $("notifyStatus").hidden = false;
+    if (st.notifications === "granted") await notify("My Med Timer", "알림이 켜졌어요. 앱이 꺼져 있어도 금식 시작과 복약 가능시간을 알려드릴게요.");
+    rescheduleAlerts();
+    return;
+  }
   let p = notifyPermission();
   if (p === "default") {
     try { p = await Notification.requestPermission(); } catch { p = notifyPermission(); }
@@ -226,9 +263,18 @@ $("notifyBtn").onclick = async () => {
     rescheduleAlerts();
   }
 };
-document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { tick(); updateNotifyBtn(); } });
 
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
+if (isNative) {
+  // 처음 열면 알림 권한 안내를 보여준다
+  nativeSetup().then(updateNativeNotifyBtn).then((st) => {
+    if (st.notifications !== "granted" || st.exactAlarm !== "granted") {
+      $("notifyStatus").innerHTML = "앱이 꺼져 있어도 알림을 받으려면 위의 <b>알림 권한 설정</b>을 눌러 알림과 <b>알람 및 리마인더</b>를 허용해 주세요.";
+      $("notifyStatus").hidden = false;
+    }
+    rescheduleAlerts();
+  }).catch((e) => console.warn(e));
+} else if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
 $("takeAt").value = toInput();
 updateNotifyBtn();
 state = applyMissedCycles(state); saveState(state);

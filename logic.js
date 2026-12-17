@@ -258,7 +258,20 @@ export function normalizeAlertSettings(raw) {
 }
 
 // 현재 상태에서 예정된 알림 목록 (모두 다시 계산해서 재설정한다)
-export function upcomingAlerts(state, now = Date.now(), settings = defaultAlertSettings()) {
+// lookaheadCycles: 앱이 꺼져 있는 동안 이번 주기를 놓치면 이어질 다음 주기(마지막 복용 +48시간) 알림도 미리 넣는다.
+// 복용을 기록하면 전부 다시 계산되므로 이 미리 넣은 알림은 사라진다.
+export function upcomingAlerts(state, now = Date.now(), settings = defaultAlertSettings(), lookaheadCycles = 0) {
+  const own = alertsForCurrentCycle(state, now, settings);
+  if (lookaheadCycles <= 0 || !state.finalTargetDoseTime) return own;
+  const end = ms(scheduleFor(state).windowEnd);
+  const next = applyMissedCycles(state, end + 1);
+  const later = upcomingAlerts(next, now, settings, lookaheadCycles - 1)
+    .filter((a) => a.key !== "postFastEnd" && ms(a.at) > end)
+    .map((a) => ({ ...a, key: `${a.key}+`, ifMissed: true }));
+  return [...own, ...later];
+}
+
+function alertsForCurrentCycle(state, now, settings) {
   const s = scheduleFor(state);
   const on = normalizeAlertSettings(settings);
   const list = [];
