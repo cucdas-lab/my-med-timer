@@ -1,0 +1,1 @@
+{"name":"my-med-timer","private":true,"type":"module","scripts":{"test":"TZ=Asia/Seoul node --test tests/*.test.js"}}

@@ -1,0 +1,142 @@
+// 요구사항 6. 테스트 시나리오 A~F
+// 실행: TZ=Asia/Seoul node --test tests/
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  emptyState, recordDose, applyMissedCycles, adjustTarget, editDoseTime,
+  scheduleFor, upcomingAlerts, STATUS,
+} from "../logic.js";
+import { loadState, saveState } from "../storage.js";
+
+// 한국시간 표기를 UTC ISO로 바꾼다
+const kst = (s) => new Date(`2026-${s}:00+09:00`).toISOString();
+
+function memoryStorage() {
+  const m = new Map();
+  return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)) };
+}
+
+function afterA() {
+  return recordDose(emptyState(), kst("12-17T08:00"), kst("12-17T08:01"));
+}
+function afterB() {
+  return applyMissedCycles(afterA(), kst("12-18T12:01"));
+}
+function afterC() {
+  return adjustTarget(afterB(), kst("12-19T10:00"), kst("12-18T20:00"));
+}
+
+test("A: 12/17 08:00 복용 → 기본 목표 12/18 08:00", () => {
+  const s = afterA();
+  assert.equal(s.lastActualDoseTime, kst("12-17T08:00"));
+  assert.equal(s.defaultTargetDoseTime, kst("12-18T08:00"));
+  assert.equal(s.finalTargetDoseTime, kst("12-18T08:00"));
+  assert.equal(s.previousCycleStatus, STATUS.TAKEN);
+  assert.equal(s.nextCycleIntervalHours, 24);
+  const sch = scheduleFor(s);
+  assert.equal(sch.windowStart, kst("12-18T06:00"));
+  assert.equal(sch.windowEnd, kst("12-18T12:00"));
+  assert.equal(sch.postDoseFastingEnd, kst("12-17T09:00"));
+});
+
+test("B: 12/18 복약 가능시간 종료 → 건너뜀, 기본 목표 12/19 08:00", () => {
+  // 종료 직전에는 아직 건너뜀이 아니다
+  const before = applyMissedCycles(afterA(), kst("12-18T12:00"));
+  assert.equal(before.previousCycleStatus, STATUS.TAKEN);
+
+  const s = afterB();
+  assert.equal(s.previousCycleStatus, STATUS.SKIPPED);
+  assert.equal(s.nextCycleIntervalHours, 48);
+  // 마지막 실제 복용(12/17 08:00) + 48시간. 종료시간(12/18 12:00) + 48시간이 아님
+  assert.equal(s.defaultTargetDoseTime, kst("12-19T08:00"));
+  assert.equal(s.finalTargetDoseTime, kst("12-19T08:00"));
+  // 복용이 자동으로 기록되지 않음
+  assert.equal(s.doses.length, 1);
+  assert.equal(s.lastActualDoseTime, kst("12-17T08:00"));
+  // 건너뛴 이력은 남아 있음
+  const skipped = s.cycles.filter((c) => c.status === STATUS.SKIPPED);
+  assert.equal(skipped.length, 1);
+  assert.equal(skipped[0].targetTime, kst("12-18T08:00"));
+  // 다시 확인해도 중복 기록되지 않음
+  assert.equal(applyMissedCycles(s, kst("12-18T13:00")).cycles.length, s.cycles.length);
+});
+
+test("C: 48시간 목표를 12/19 10:00으로 수정 → 금식 08:00, 가능시간 08:00~14:00", () => {
+  const s = afterC();
+  assert.equal(s.defaultTargetDoseTime, kst("12-19T08:00")); // 기본값은 따로 유지
+  assert.equal(s.adjustedTargetDoseTime, kst("12-19T10:00"));
+  assert.equal(s.finalTargetDoseTime, kst("12-19T10:00"));
+  assert.equal(s.targetAdjustmentHistory.length, 1);
+  assert.equal(s.targetAdjustmentHistory[0].from, kst("12-19T08:00"));
+  assert.equal(s.targetAdjustmentHistory[0].to, kst("12-19T10:00"));
+  const sch = scheduleFor(s);
+  assert.equal(sch.fastingStart, kst("12-19T08:00"));
+  assert.equal(sch.windowStart, kst("12-19T08:00"));
+  assert.equal(sch.windowEnd, kst("12-19T14:00"));
+  // 알림도 수정된 시간 기준
+  const alerts = upcomingAlerts(s, kst("12-18T20:00"));
+  assert.equal(alerts.find((a) => a.key === "fastStart").at, kst("12-19T08:00"));
+  assert.equal(alerts.find((a) => a.key === "windowEnd").at, kst("12-19T14:00"));
+});
+
+test("D: 12/19 10:00 복용 → 다음 기본 목표 12/20 10:00", () => {
+  const s = recordDose(afterC(), kst("12-19T10:00"), kst("12-19T10:00"));
+  assert.equal(s.defaultTargetDoseTime, kst("12-20T10:00"));
+  assert.equal(s.finalTargetDoseTime, kst("12-20T10:00"));
+  assert.equal(s.adjustedTargetDoseTime, null);
+  assert.equal(s.previousCycleStatus, STATUS.TAKEN);
+  assert.equal(s.nextCycleIntervalHours, 24);
+  assert.deepEqual(s.cycles.map((c) => c.status), [STATUS.TAKEN, STATUS.SKIPPED, STATUS.TAKEN]);
+});
+
+test("E: 48시간 목표 상태에서 실제 복용시간 수정 → 일정과 알림 전체 재계산", () => {
+  const b = afterB();
+  const doseId = b.doses[0].id;
+  const s = editDoseTime(b, doseId, kst("12-17T09:00"), kst("12-18T20:00"));
+  assert.equal(s.lastActualDoseTime, kst("12-17T09:00"));
+  assert.equal(s.nextCycleIntervalHours, 48);
+  assert.equal(s.defaultTargetDoseTime, kst("12-19T09:00"));
+  const sch = scheduleFor(s);
+  assert.equal(sch.fastingStart, kst("12-19T07:00"));
+  assert.equal(sch.windowEnd, kst("12-19T13:00"));
+  const alerts = upcomingAlerts(s, kst("12-18T20:00"));
+  assert.equal(alerts.find((a) => a.key === "target").at, kst("12-19T09:00"));
+  assert.equal(s.doses[0].editedFrom, kst("12-17T08:00"));
+
+  // 수정된 목표가 있던 경우: 기준이 바뀌면 수정값은 해제되고 이력에 남는다
+  const c = afterC();
+  const s2 = editDoseTime(c, c.doses[0].id, kst("12-17T09:00"), kst("12-18T21:00"));
+  assert.equal(s2.adjustedTargetDoseTime, null);
+  assert.equal(s2.finalTargetDoseTime, kst("12-19T09:00"));
+  assert.equal(s2.targetAdjustmentHistory.at(-1).reason, "cleared_by_dose_time_edit");
+});
+
+test("F: 앱을 다시 열어도 24/48시간 상태와 수정시간이 유지", () => {
+  const storage = memoryStorage();
+  const c = afterC();
+  saveState(c, storage);
+  const loaded = loadState(storage); // 재시작 후 다시 읽기
+  assert.deepEqual(loaded, c);
+  assert.equal(loaded.nextCycleIntervalHours, 48);
+  assert.equal(loaded.adjustedTargetDoseTime, kst("12-19T10:00"));
+  assert.equal(scheduleFor(loaded).windowStart, kst("12-19T08:00"));
+
+  const a = afterA();
+  saveState(a, storage);
+  assert.equal(loadState(storage).nextCycleIntervalHours, 24);
+});
+
+test("안전: 건너뛴 뒤 연속으로 놓쳐도 자동 복용 기록이나 보충 복용 일정이 생기지 않음", () => {
+  const s = applyMissedCycles(afterA(), kst("12-19T12:01"));
+  assert.equal(s.doses.length, 1);
+  assert.equal(s.consecutiveSkips, 2);
+  assert.equal(s.nextCycleIntervalHours, 72);
+  assert.equal(s.defaultTargetDoseTime, kst("12-20T08:00"));
+});
+
+test("호환: 빈 저장소나 깨진 데이터도 빈 상태로 시작", () => {
+  const storage = memoryStorage();
+  assert.equal(loadState(storage).doses.length, 0);
+  storage.setItem("myMedTimer.v1", "{broken");
+  assert.equal(loadState(storage).doses.length, 0);
+});

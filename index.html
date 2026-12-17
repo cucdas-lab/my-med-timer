@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f6f5c">
+<title>My Med Timer</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>My Med Timer</h1>
+  <button id="notifyBtn" class="small" hidden>알림 켜기</button>
+</header>
+
+<main>
+  <section id="skipNotice" class="notice" hidden>
+    지난 복약 가능시간이 지나 <b>미복용(건너뜀)</b>으로 기록됐어요.
+    다음 복용 일정은 <b>처방 지침을 확인</b>하세요. 놓친 약을 한꺼번에 보충하지 마세요.
+  </section>
+
+  <section class="card" id="nextCard">
+    <div class="label">다음 목표 복약시간 <span id="adjBadge" class="badge" hidden>직접 수정함</span></div>
+    <div id="target" class="big">-</div>
+    <div id="countdown" class="muted"></div>
+    <dl>
+      <dt>금식 시작</dt><dd id="fastStart">-</dd>
+      <dt>복약 가능시간</dt><dd id="window">-</dd>
+      <dt>기본 계산</dt><dd id="basis">-</dd>
+    </dl>
+    <div id="postFast" class="muted"></div>
+  </section>
+
+  <section class="card">
+    <button id="takeNow" class="primary">지금 복용했어요</button>
+    <details>
+      <summary>다른 시간에 복용했어요</summary>
+      <input type="datetime-local" id="takeAt">
+      <button id="takeAtBtn">이 시간으로 기록</button>
+    </details>
+  </section>
+
+  <section class="card">
+    <details>
+      <summary>목표 복약시간 직접 바꾸기</summary>
+      <input type="datetime-local" id="adjustAt">
+      <button id="adjustBtn">목표시간 저장</button>
+      <button id="resetAdjustBtn" class="link">기본 계산으로 되돌리기</button>
+    </details>
+  </section>
+
+  <section class="card">
+    <h2>복용 기록</h2>
+    <ul id="history" class="list"></ul>
+    <details>
+      <summary>목표시간 변경 이력</summary>
+      <ul id="adjHistory" class="list"></ul>
+    </details>
+  </section>
+
+  <p class="disclaimer">
+    24시간 / 48시간 계산은 사용자가 정한 일정 관리 규칙이며 의학적 복용 지침이 아닙니다.
+    복용은 직접 기록할 때만 저장되고, 기록은 이 휴대폰 안에만 보관됩니다.
+  </p>
+</main>
+
+<dialog id="editDialog">
+  <form method="dialog">
+    <p>실제 복용시간 수정</p>
+    <input type="datetime-local" id="editAt">
+    <menu><button value="cancel">취소</button><button id="editSave" value="ok" class="primary">저장</button></menu>
+  </form>
+</dialog>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

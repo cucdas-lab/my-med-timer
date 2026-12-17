@@ -1,0 +1,197 @@
+// My Med Timer: 복약 주기 계산 규칙 (화면, 저장소와 분리된 순수 함수)
+//
+// 시간은 모두 ISO 문자열(UTC)로 저장한다.
+// 이 규칙은 사용자가 정한 일정 관리 규칙이며, 의학적 복용 지침이 아니다.
+
+export const HOUR = 60 * 60 * 1000;
+
+export const RULES = {
+  normalIntervalHours: 24, // 정상 복용 후 다음 목표
+  skipIntervalHours: 48, // 건너뛴 후 다음 목표 (마지막 실제 복용 기준)
+  windowBeforeHours: 2, // 복약 가능시간 시작: 목표 -2시간
+  windowAfterHours: 4, // 복약 가능시간 종료: 목표 +4시간
+  fastBeforeHours: 2, // 복용 전 금식: 목표 -2시간부터
+  fastAfterHours: 1, // 복용 후 금식: 실제 복용 +1시간까지
+};
+
+export const STATUS = { TAKEN: "taken", SKIPPED: "skipped" };
+
+export const SCHEMA_VERSION = 1;
+
+const iso = (ms) => new Date(ms).toISOString();
+const ms = (v) => (typeof v === "number" ? v : new Date(v).getTime());
+const newId = () =>
+  Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+
+export function emptyState() {
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    doses: [], // { id, time, recordedAt }
+    cycles: [], // 주기 결과 이력 (삭제하지 않음)
+    lastActualDoseTime: null,
+    previousCycleStatus: null,
+    nextCycleIntervalHours: null,
+    consecutiveSkips: 0,
+    defaultTargetDoseTime: null,
+    adjustedTargetDoseTime: null,
+    finalTargetDoseTime: null,
+    targetAdjustmentHistory: [],
+  };
+}
+
+// 연속으로 건너뛴 횟수에 따른 간격.
+// 1번 건너뜀 = 48시간. 같은 기준으로 또 건너뛰면 같은 시각이 반복되지 않도록 24시간씩 늘린다.
+export function intervalHoursFor(status, consecutiveSkips) {
+  if (status === STATUS.SKIPPED) {
+    return RULES.normalIntervalHours * (consecutiveSkips + 1);
+  }
+  return RULES.normalIntervalHours;
+}
+
+// 4. 다음 복약시간 계산 우선순위 1~5
+function recomputeTargets(state) {
+  if (!state.lastActualDoseTime) {
+    state.nextCycleIntervalHours = null;
+    state.defaultTargetDoseTime = null;
+    state.finalTargetDoseTime = state.adjustedTargetDoseTime;
+    return state;
+  }
+  const hours = intervalHoursFor(state.previousCycleStatus, state.consecutiveSkips);
+  state.nextCycleIntervalHours = hours;
+  state.defaultTargetDoseTime = iso(ms(state.lastActualDoseTime) + hours * HOUR);
+  state.finalTargetDoseTime = state.adjustedTargetDoseTime ?? state.defaultTargetDoseTime;
+  return state;
+}
+
+// 6. 최종 목표시간 기준 금식 및 복약 가능시간
+export function scheduleFor(state) {
+  const t = state.finalTargetDoseTime;
+  const lastDose = state.lastActualDoseTime;
+  return {
+    finalTargetDoseTime: t,
+    fastingStart: t ? iso(ms(t) - RULES.fastBeforeHours * HOUR) : null,
+    windowStart: t ? iso(ms(t) - RULES.windowBeforeHours * HOUR) : null,
+    windowEnd: t ? iso(ms(t) + RULES.windowAfterHours * HOUR) : null,
+    postDoseFastingEnd: lastDose ? iso(ms(lastDose) + RULES.fastAfterHours * HOUR) : null,
+    isAdjusted: Boolean(state.adjustedTargetDoseTime),
+    previousCycleStatus: state.previousCycleStatus,
+    nextCycleIntervalHours: state.nextCycleIntervalHours,
+  };
+}
+
+const clone = (s) => JSON.parse(JSON.stringify(s));
+
+// 1. 정상 복용 기록. 사용자가 직접 기록할 때만 호출한다 (자동 완료 없음).
+export function recordDose(prev, time, now = Date.now()) {
+  const state = clone(prev);
+  const sched = scheduleFor(state);
+  const dose = { id: newId(), time: iso(ms(time)), recordedAt: iso(now) };
+  state.doses.push(dose);
+  state.cycles.push({
+    id: newId(),
+    status: STATUS.TAKEN,
+    doseId: dose.id,
+    targetTime: sched.finalTargetDoseTime,
+    windowStart: sched.windowStart,
+    windowEnd: sched.windowEnd,
+    recordedAt: iso(now),
+  });
+  state.lastActualDoseTime = dose.time;
+  state.previousCycleStatus = STATUS.TAKEN;
+  state.consecutiveSkips = 0;
+  state.adjustedTargetDoseTime = null; // 새 주기는 새 기본값에서 시작
+  return recomputeTargets(state);
+}
+
+// 2. 복약 가능시간이 끝났는데 기록이 없으면 미복용/건너뜀으로 기록.
+// 복용 완료로 처리하지 않으며, 보충 복용을 만들지 않는다.
+export function applyMissedCycles(prev, now = Date.now()) {
+  let state = clone(prev);
+  let guard = 0;
+  while (state.finalTargetDoseTime && guard++ < 60) {
+    const sched = scheduleFor(state);
+    if (ms(now) <= ms(sched.windowEnd)) break;
+    state.cycles.push({
+      id: newId(),
+      status: STATUS.SKIPPED,
+      doseId: null,
+      targetTime: sched.finalTargetDoseTime,
+      windowStart: sched.windowStart,
+      windowEnd: sched.windowEnd,
+      recordedAt: iso(now),
+    });
+    state.previousCycleStatus = STATUS.SKIPPED;
+    state.consecutiveSkips += 1;
+    state.adjustedTargetDoseTime = null;
+    state = recomputeTargets(state);
+    if (!state.lastActualDoseTime) {
+      state.finalTargetDoseTime = null;
+      break;
+    }
+  }
+  return state;
+}
+
+// 3. 목표시간 직접 수정 (기본값과 따로 저장, 이력 남김)
+export function adjustTarget(prev, newTime, now = Date.now()) {
+  const state = clone(prev);
+  const to = newTime == null ? null : iso(ms(newTime));
+  state.targetAdjustmentHistory.push({
+    id: newId(),
+    changedAt: iso(now),
+    defaultTargetDoseTime: state.defaultTargetDoseTime,
+    from: state.finalTargetDoseTime,
+    to: to ?? state.defaultTargetDoseTime,
+    reason: to ? "user_adjusted" : "reset_to_default",
+  });
+  state.adjustedTargetDoseTime = to;
+  return recomputeTargets(state);
+}
+
+// 실제 복용시간 수정 → 이후 일정 전체 재계산
+export function editDoseTime(prev, doseId, newTime, now = Date.now()) {
+  const state = clone(prev);
+  const dose = state.doses.find((d) => d.id === doseId);
+  if (!dose) throw new Error("dose not found");
+  dose.editedFrom = dose.editedFrom ?? dose.time;
+  dose.time = iso(ms(newTime));
+  const latest = state.doses.reduce((a, b) => (ms(a.time) >= ms(b.time) ? a : b));
+  const baseChanged = state.lastActualDoseTime !== latest.time;
+  state.lastActualDoseTime = latest.time;
+  if (baseChanged && state.adjustedTargetDoseTime) {
+    // 기준 복용시간이 바뀌면 이전 기준으로 수정한 목표는 해제하고 이력에 남긴다.
+    state.targetAdjustmentHistory.push({
+      id: newId(),
+      changedAt: iso(now),
+      defaultTargetDoseTime: state.defaultTargetDoseTime,
+      from: state.adjustedTargetDoseTime,
+      to: null,
+      reason: "cleared_by_dose_time_edit",
+    });
+    state.adjustedTargetDoseTime = null;
+  }
+  return recomputeTargets(state);
+}
+
+// 저장된 데이터를 읽을 때 빠진 항목을 채운다 (이전 버전 호환)
+export function normalizeState(raw) {
+  const base = emptyState();
+  if (!raw || typeof raw !== "object") return base;
+  return { ...base, ...raw, schemaVersion: SCHEMA_VERSION };
+}
+
+// 현재 상태에서 예정된 알림 목록 (모두 다시 계산해서 재설정한다)
+export function upcomingAlerts(state, now = Date.now()) {
+  const s = scheduleFor(state);
+  const list = [];
+  if (s.postDoseFastingEnd) {
+    list.push({ key: "postFastEnd", at: s.postDoseFastingEnd, title: "복용 후 금식 종료", body: "복용 후 1시간 금식이 끝났어요." });
+  }
+  if (s.finalTargetDoseTime) {
+    list.push({ key: "fastStart", at: s.fastingStart, title: "금식 시작", body: "지금부터 복용 전 금식 시간이에요. 복약 가능시간이 시작됐어요." });
+    list.push({ key: "target", at: s.finalTargetDoseTime, title: "목표 복약시간", body: "목표 복약시간이에요. 복용하셨다면 앱에서 직접 기록해 주세요." });
+    list.push({ key: "windowEndingSoon", at: iso(ms(s.windowEnd) - 30 * 60 * 1000), title: "복약 가능시간 30분 남음", body: "복약 가능시간이 곧 끝나요." });
+    list.push({ key: "windowEnd", at: s.windowEnd, title: "복약 가능시간 종료", body: "이번 주기는 미복용으로 기록돼요. 다음 복용은 처방 지침을 확인하세요." });
+  }
+  return list.filter((a) => ms(a.at) > ms(now)).sort((a, b) => ms(a.at) - ms(b.at));
+}

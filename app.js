@@ -1,0 +1,138 @@
+import {
+  recordDose, applyMissedCycles, adjustTarget, editDoseTime,
+  scheduleFor, upcomingAlerts, STATUS,
+} from "./logic.js";
+import { loadState, saveState } from "./storage.js";
+
+const $ = (id) => document.getElementById(id);
+const fmt = (v) => v ? new Date(v).toLocaleString("ko-KR", { month: "numeric", day: "numeric", weekday: "short", hour: "2-digit", minute: "2-digit" }) : "-";
+const fmtTime = (v) => v ? new Date(v).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" }) : "-";
+// datetime-local 입력값 <-> 시간
+const toInput = (v) => { const d = new Date(v ?? Date.now()); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
+const fromInput = (s) => (s ? new Date(s).toISOString() : null);
+
+let state = loadState();
+let alertTimers = [];
+
+function commit(next) {
+  const hadSkips = state.cycles.filter((c) => c.status === STATUS.SKIPPED).length;
+  state = next;
+  saveState(state);
+  const nowSkips = state.cycles.filter((c) => c.status === STATUS.SKIPPED).length;
+  if (nowSkips > hadSkips) notify("복약 가능시간 종료", "이번 주기는 미복용으로 기록됐어요. 다음 복용은 처방 지침을 확인하세요.");
+  render();
+  rescheduleAlerts();
+}
+
+function tick() {
+  const next = applyMissedCycles(state);
+  if (JSON.stringify(next) !== JSON.stringify(state)) commit(next);
+  else renderCountdown();
+}
+
+function render() {
+  const s = scheduleFor(state);
+  $("target").textContent = fmt(s.finalTargetDoseTime);
+  $("adjBadge").hidden = !s.isAdjusted;
+  $("fastStart").textContent = fmt(s.fastingStart);
+  $("window").textContent = s.windowStart ? `${fmt(s.windowStart)} ~ ${fmtTime(s.windowEnd)}` : "-";
+  $("basis").textContent = state.lastActualDoseTime
+    ? `마지막 복용 ${fmt(state.lastActualDoseTime)} + ${state.nextCycleIntervalHours}시간` +
+      (s.isAdjusted ? ` (기본값 ${fmt(state.defaultTargetDoseTime)})` : "")
+    : "첫 복용을 기록하거나 목표시간을 정해주세요";
+  const pf = s.postDoseFastingEnd;
+  $("postFast").textContent = pf && new Date(pf) > new Date() ? `복용 후 금식: ${fmtTime(pf)}까지` : "";
+  $("skipNotice").hidden = state.previousCycleStatus !== STATUS.SKIPPED;
+  $("adjustAt").value = toInput(s.finalTargetDoseTime);
+
+  const doseById = Object.fromEntries(state.doses.map((d) => [d.id, d]));
+  $("history").innerHTML = "";
+  [...state.cycles].reverse().forEach((c) => {
+    const li = document.createElement("li");
+    const dose = c.doseId && doseById[c.doseId];
+    if (c.status === STATUS.TAKEN && dose) {
+      li.innerHTML = `<span><span class="taken">복용</span> ${fmt(dose.time)}${dose.editedFrom ? " (수정됨)" : ""}</span>`;
+      const b = document.createElement("button");
+      b.className = "small"; b.textContent = "시간 수정";
+      b.onclick = () => openEdit(dose);
+      li.append(b);
+    } else {
+      li.innerHTML = `<span><span class="skipped">미복용·건너뜀</span> 목표 ${fmt(c.targetTime)}</span>`;
+    }
+    $("history").append(li);
+  });
+  if (!state.cycles.length) $("history").innerHTML = '<li class="muted">아직 기록이 없어요</li>';
+
+  $("adjHistory").innerHTML = "";
+  const reasons = { user_adjusted: "직접 수정", reset_to_default: "기본값으로", cleared_by_dose_time_edit: "복용시간 수정으로 해제" };
+  [...state.targetAdjustmentHistory].reverse().forEach((h) => {
+    const li = document.createElement("li");
+    li.textContent = `${fmt(h.changedAt)} · ${reasons[h.reason] ?? h.reason}: ${fmt(h.from)} → ${fmt(h.to ?? h.defaultTargetDoseTime)}`;
+    $("adjHistory").append(li);
+  });
+  if (!state.targetAdjustmentHistory.length) $("adjHistory").innerHTML = '<li class="muted">변경 이력이 없어요</li>';
+  renderCountdown();
+}
+
+function renderCountdown() {
+  const s = scheduleFor(state);
+  if (!s.finalTargetDoseTime) { $("countdown").textContent = ""; return; }
+  const now = Date.now();
+  const ws = new Date(s.windowStart).getTime(), we = new Date(s.windowEnd).getTime();
+  const left = (t) => { const m = Math.max(0, Math.round((t - now) / 60000)); return `${Math.floor(m / 60)}시간 ${m % 60}분`; };
+  $("countdown").textContent = now < ws ? `금식·복약 가능시간 시작까지 ${left(ws)}` : `지금 복약 가능시간이에요 (종료까지 ${left(we)})`;
+}
+
+// 알림: 상태가 바뀔 때마다 전부 지우고 다시 건다
+async function notify(title, body) {
+  if (!("Notification" in window) || Notification.permission !== "granted") return;
+  const reg = await navigator.serviceWorker?.getRegistration();
+  if (reg) reg.showNotification(title, { body, icon: "icon.svg", tag: title });
+  else new Notification(title, { body });
+}
+function rescheduleAlerts() {
+  alertTimers.forEach(clearTimeout);
+  alertTimers = upcomingAlerts(state).map((a) => {
+    const delay = new Date(a.at).getTime() - Date.now();
+    return delay < 2 ** 31 ? setTimeout(() => { notify(a.title, a.body); tick(); }, delay) : null;
+  });
+}
+function updateNotifyBtn() {
+  $("notifyBtn").hidden = !("Notification" in window) || Notification.permission === "granted";
+}
+
+function openEdit(dose) {
+  $("editAt").value = toInput(dose.time);
+  $("editDialog").returnValue = "";
+  $("editDialog").showModal();
+  $("editDialog").onclose = () => {
+    if ($("editDialog").returnValue === "ok" && $("editAt").value) {
+      commit(applyMissedCycles(editDoseTime(state, dose.id, fromInput($("editAt").value))));
+    }
+  };
+}
+
+$("takeNow").onclick = () => {
+  if (confirm(`${fmt(Date.now())}에 복용한 것으로 기록할까요?`)) commit(recordDose(state, new Date().toISOString()));
+};
+$("takeAtBtn").onclick = () => {
+  const v = fromInput($("takeAt").value);
+  if (!v) return alert("복용한 날짜와 시간을 입력해 주세요.");
+  if (new Date(v) > new Date()) return alert("미래 시간은 복용 기록으로 저장할 수 없어요.");
+  commit(recordDose(state, v));
+};
+$("adjustBtn").onclick = () => {
+  const v = fromInput($("adjustAt").value);
+  if (v) commit(adjustTarget(state, v));
+};
+$("resetAdjustBtn").onclick = () => { if (state.adjustedTargetDoseTime) commit(adjustTarget(state, null)); };
+$("notifyBtn").onclick = async () => { await Notification.requestPermission(); updateNotifyBtn(); rescheduleAlerts(); };
+document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
+
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
+$("takeAt").value = toInput();
+updateNotifyBtn();
+state = applyMissedCycles(state); saveState(state);
+render();
+rescheduleAlerts();
+setInterval(tick, 30_000);
