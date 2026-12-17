@@ -43,8 +43,8 @@ jobs:
       - name: Prepare signing key
         run: |
           if [ -z "$KEYSTORE_PASSWORD" ]; then
-            echo "::error::저장소 Settings > Secrets and variables > Actions에 KEYSTORE_PASSWORD를 추가해 주세요."
-            exit 1
+            echo "::warning::KEYSTORE_PASSWORD Secret이 없어 서명 없이 빌드만 확인합니다. 저장소 Settings > Secrets and variables > Actions에 추가해 주세요."
+            exit 0
           fi
           ENC=android/keystore/my-med-timer.jks.enc
           KS="$RUNNER_TEMP/release.jks"
@@ -68,14 +68,17 @@ jobs:
         run: ./gradlew --no-daemon assembleRelease
 
       - name: Rename APK
+        if: env.KEYSTORE_FILE != ''
         run: cp android/app/build/outputs/apk/release/app-release.apk my-med-timer.apk
 
       - uses: actions/upload-artifact@v4
+        if: env.KEYSTORE_FILE != ''
         with:
           name: my-med-timer-apk
           path: my-med-timer.apk
 
       - name: Publish release
+        if: env.KEYSTORE_FILE != ''
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.${{ github.run_number }}
