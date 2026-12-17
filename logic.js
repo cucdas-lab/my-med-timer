@@ -250,3 +250,50 @@ export function upcomingAlerts(state, now = Date.now()) {
   }
   return list.filter((a) => ms(a.at) > ms(now)).sort((a, b) => ms(a.at) - ms(b.at));
 }
+
+// 입력값 점검: 이상해 보이는 입력에 경고 문구를 만든다.
+// errors는 저장을 막고, warnings는 확인을 받은 뒤 저장한다.
+const MIN = 60 * 1000;
+const CLOSE_DOSE_HOURS = 12; // 다른 복용 기록과 이보다 가까우면 중복 의심
+const OLD_DAYS = 30;
+const FAR_TARGET_DAYS = 7;
+
+export function doseInputCheck(state, time, { now = Date.now(), editingDoseId = null, fmt = iso } = {}) {
+  const t = ms(time);
+  const errors = [], warnings = [];
+  if (Number.isNaN(t)) return { errors: ["날짜와 시간을 입력해 주세요."], warnings };
+  if (t > ms(now) + MIN) errors.push("미래 시간은 복용 기록으로 저장할 수 없어요.");
+  if (ms(now) - t > OLD_DAYS * 24 * HOUR) warnings.push(`${OLD_DAYS}일 이상 지난 시간이에요. 날짜가 맞는지 확인해 주세요.`);
+  const others = state.doses.filter((d) => d.id !== editingDoseId);
+  const near = others.find((d) => Math.abs(ms(d.time) - t) < CLOSE_DOSE_HOURS * HOUR);
+  if (near) {
+    warnings.push(`다른 복용 기록(${fmt(near.time)})과 ${formatDuration(Math.round(Math.abs(ms(near.time) - t) / MIN))} 차이예요. 같은 복용을 두 번 기록하는 건 아닌지 확인해 주세요.`);
+  }
+  if (!editingDoseId) {
+    if (state.lastActualDoseTime && t < ms(state.lastActualDoseTime)) {
+      warnings.push(`가장 최근 복용(${fmt(state.lastActualDoseTime)})보다 예전 시간이에요. 기록에만 추가되고 다음 일정은 바뀌지 않아요.`);
+    } else {
+      const s = scheduleFor(state);
+      if (s.windowStart && (t < ms(s.windowStart) || t > ms(s.windowEnd))) {
+        warnings.push(`복약 가능시간(${fmt(s.windowStart)} ~ ${fmt(s.windowEnd)}) 밖의 시간이에요. 다음 일정은 이 시간을 기준으로 다시 계산돼요.`);
+      }
+    }
+  }
+  return { errors, warnings };
+}
+
+export function targetInputCheck(state, time, { now = Date.now(), fmt = iso } = {}) {
+  const t = ms(time);
+  const errors = [], warnings = [];
+  if (Number.isNaN(t)) return { errors: ["날짜와 시간을 입력해 주세요."], warnings };
+  if (t + RULES.windowAfterHours * HOUR < ms(now)) {
+    errors.push("복약 가능시간까지 이미 지난 시간이에요. 저장하면 바로 미복용으로 처리되므로 저장할 수 없어요.");
+  } else if (t < ms(now)) {
+    warnings.push("이미 지난 시간이에요. 복약 가능시간이 곧 끝날 수 있어요.");
+  }
+  if (state.lastActualDoseTime && t - ms(state.lastActualDoseTime) < CLOSE_DOSE_HOURS * HOUR) {
+    warnings.push(`마지막 복용(${fmt(state.lastActualDoseTime)}) 후 ${formatDuration(Math.round((t - ms(state.lastActualDoseTime)) / MIN))}밖에 안 되는 시간이에요.`);
+  }
+  if (t - ms(now) > FAR_TARGET_DAYS * 24 * HOUR) warnings.push(`${FAR_TARGET_DAYS}일 이상 뒤의 시간이에요. 날짜가 맞는지 확인해 주세요.`);
+  return { errors, warnings };
+}

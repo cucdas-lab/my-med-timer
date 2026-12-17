@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   emptyState, recordDose, applyMissedCycles, adjustTarget, editDoseTime,
-  scheduleFor, upcomingAlerts, STATUS, deviationText, dismissTimingNotice,
+  scheduleFor, upcomingAlerts, STATUS, deviationText, dismissTimingNotice, doseInputCheck, targetInputCheck,
 } from "../logic.js";
 import { loadState, saveState } from "../storage.js";
 
@@ -187,4 +187,24 @@ test("H: 최근 기록 뒤에 예전 기록을 넣어도 가장 최근 복용 �
   // 이후 정상 복용은 그대로 동작
   const t = recordDose(s, kst("12-18T08:10"), kst("12-18T08:31"));
   assert.equal(t.finalTargetDoseTime, kst("12-19T08:10"));
+});
+
+test("I: 이상한 입력 경고", () => {
+  const a = afterA(); // 12/17 08:00 복용, 목표 12/18 08:00 (가능 06:00~12:00)
+  const now = kst("12-18T09:00");
+  const ok = doseInputCheck(a, kst("12-18T08:30"), { now });
+  assert.deepEqual(ok, { errors: [], warnings: [] });
+  assert.equal(doseInputCheck(a, kst("12-18T10:00"), { now }).errors.length, 1); // 미래
+  assert.match(doseInputCheck(a, kst("12-17T10:00"), { now }).warnings.join(), /같은 복용을 두 번/);
+  assert.match(doseInputCheck(a, kst("12-16T08:00"), { now }).warnings.join(), /예전 시간이에요/);
+  assert.match(doseInputCheck(a, kst("12-18T05:00"), { now }).warnings.join(), /복약 가능시간/);
+  assert.match(doseInputCheck(a, kst("11-01T08:00"), { now }).warnings.join(), /30일 이상/);
+  // 복용시간 수정: 자기 자신과는 비교하지 않음
+  assert.deepEqual(doseInputCheck(a, kst("12-17T08:30"), { now, editingDoseId: a.doses[0].id }), { errors: [], warnings: [] });
+  // 목표시간
+  assert.deepEqual(targetInputCheck(a, kst("12-18T10:00"), { now }), { errors: [], warnings: [] });
+  assert.equal(targetInputCheck(a, kst("12-18T04:00"), { now }).errors.length, 1);
+  assert.match(targetInputCheck(a, kst("12-18T08:30"), { now }).warnings.join(), /이미 지난/);
+  assert.match(targetInputCheck(a, kst("12-17T15:00"), { now: kst("12-17T09:00") }).warnings.join(), /밖에 안 되는/);
+  assert.match(targetInputCheck(a, kst("12-30T08:00"), { now }).warnings.join(), /7일 이상/);
 });

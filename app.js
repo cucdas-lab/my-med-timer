@@ -1,6 +1,6 @@
 import {
   recordDose, applyMissedCycles, adjustTarget, editDoseTime,
-  scheduleFor, upcomingAlerts, STATUS, deviationText, dismissTimingNotice,
+  scheduleFor, upcomingAlerts, STATUS, deviationText, dismissTimingNotice, doseInputCheck, targetInputCheck,
 } from "./logic.js";
 import { loadState, saveState } from "./storage.js";
 
@@ -149,29 +149,43 @@ function showNotifyStatus(p) {
   if (p === "granted") setTimeout(() => { $("notifyStatus").hidden = true; }, 8000);
 }
 
+// 이상한 입력이면 경고를 보여주고 확인을 받는다. 저장해도 되면 true
+function confirmInput({ errors, warnings }) {
+  if (errors.length) { alert("⚠️ " + errors.join("\n\n")); return false; }
+  if (!warnings.length) return true;
+  return confirm("⚠️ 확인해 주세요\n\n" + warnings.map((w) => "• " + w).join("\n\n") + "\n\n그래도 저장할까요?");
+}
+
 function openEdit(dose) {
   $("editAt").value = toInput(dose.time);
   $("editDialog").returnValue = "";
   $("editDialog").showModal();
   $("editDialog").onclose = () => {
     if ($("editDialog").returnValue === "ok" && $("editAt").value) {
-      commit(applyMissedCycles(editDoseTime(state, dose.id, fromInput($("editAt").value))));
+      const v = fromInput($("editAt").value);
+      if (!confirmInput(doseInputCheck(state, v, { editingDoseId: dose.id, fmt }))) return;
+      commit(applyMissedCycles(editDoseTime(state, dose.id, v)));
     }
   };
 }
 
 $("takeNow").onclick = () => {
-  if (confirm(`${fmt(Date.now())}에 복용한 것으로 기록할까요?`)) commit(recordDose(state, new Date().toISOString()));
+  const v = new Date().toISOString();
+  const { errors, warnings } = doseInputCheck(state, v, { fmt });
+  const msg = `${fmt(v)}에 복용한 것으로 기록할까요?` + (warnings.length ? "\n\n⚠️ " + warnings.join("\n\n⚠️ ") : "");
+  if (!errors.length && confirm(msg)) commit(recordDose(state, v));
 };
 $("takeAtBtn").onclick = () => {
   const v = fromInput($("takeAt").value);
   if (!v) return alert("복용한 날짜와 시간을 입력해 주세요.");
-  if (new Date(v) > new Date()) return alert("미래 시간은 복용 기록으로 저장할 수 없어요.");
+  if (!confirmInput(doseInputCheck(state, v, { fmt }))) return;
   commit(recordDose(state, v));
 };
 $("adjustBtn").onclick = () => {
   const v = fromInput($("adjustAt").value);
-  if (v) commit(adjustTarget(state, v));
+  if (!v) return alert("목표 날짜와 시간을 입력해 주세요.");
+  if (!confirmInput(targetInputCheck(state, v, { fmt }))) return;
+  commit(adjustTarget(state, v));
 };
 $("resetAdjustBtn").onclick = () => { if (state.adjustedTargetDoseTime) commit(adjustTarget(state, null)); };
 $("timingNoticeClose").onclick = () => commit(dismissTimingNotice(state));
