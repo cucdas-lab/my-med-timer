@@ -14,8 +14,9 @@ android {
         applicationId "io.github.cucdaslab.mymedtimer"
         minSdkVersion rootProject.ext.minSdkVersion
         // GitHub Actions 빌드 번호로 버전을 올려서 새 APK를 덮어 설치할 수 있게 한다
-        versionCode (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger()
-        versionName "1.0." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
+        def buildNumber = System.getenv("GITHUB_RUN_NUMBER") ?: "1"
+        versionCode = buildNumber.toInteger()
+        versionName = "1.0." + buildNumber
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
