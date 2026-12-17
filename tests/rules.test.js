@@ -4,9 +4,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   emptyState, recordDose, applyMissedCycles, adjustTarget, editDoseTime,
-  scheduleFor, upcomingAlerts, STATUS, deviationText, dismissTimingNotice, doseInputCheck, targetInputCheck,
+  scheduleFor, upcomingAlerts, STATUS, deviationText, dismissTimingNotice, doseInputCheck, targetInputCheck, defaultAlertSettings,
 } from "../logic.js";
-import { loadState, saveState } from "../storage.js";
+import { loadState, saveState, loadAlertSettings, saveAlertSettings } from "../storage.js";
 
 // 한국시간 표기를 UTC ISO로 바꾼다
 const kst = (s) => new Date(`2026-${s}:00+09:00`).toISOString();
@@ -207,4 +207,23 @@ test("I: 이상한 입력 경고", () => {
   assert.match(targetInputCheck(a, kst("12-18T08:30"), { now }).warnings.join(), /이미 지난/);
   assert.match(targetInputCheck(a, kst("12-17T15:00"), { now: kst("12-17T09:00") }).warnings.join(), /밖에 안 되는/);
   assert.match(targetInputCheck(a, kst("12-30T08:00"), { now }).warnings.join(), /7일 이상/);
+});
+
+test("J: 알림 종류 선택과 금식 시작 미리 알림", () => {
+  const a = afterA(); // 목표 12/18 08:00, 금식 시작 06:00
+  const now = kst("12-17T20:00");
+  const keys = (st) => upcomingAlerts(a, now, st).map((x) => x.key);
+  assert.deepEqual(keys(defaultAlertSettings()), ["fastStart", "target", "windowEndingSoon", "windowEnd"]);
+  const pre = upcomingAlerts(a, now, { ...defaultAlertSettings(), preFastMinutes: 30 });
+  assert.equal(pre[0].key, "preFast");
+  assert.equal(pre[0].at, kst("12-18T05:30"));
+  assert.deepEqual(keys({ ...defaultAlertSettings(), target: false, windowEndingSoon: false }), ["fastStart", "windowEnd"]);
+  // 설정은 저장 후 다시 열어도 유지, 잘못된 값은 기본값으로
+  const mem = memoryStorage();
+  saveAlertSettings({ ...defaultAlertSettings(), fastStart: false, preFastMinutes: 10 }, mem);
+  const back = loadAlertSettings(mem);
+  assert.equal(back.fastStart, false);
+  assert.equal(back.preFastMinutes, 10);
+  mem.setItem("myMedTimer.alertSettings.v1", "{\"preFastMinutes\":999}");
+  assert.equal(loadAlertSettings(mem).preFastMinutes, 0);
 });

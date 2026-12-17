@@ -28,3 +28,7 @@ menu { display: flex; gap: 8px; justify-content: flex-end; padding: 0; }
 menu .primary { width: auto; font-size: 1rem; padding: 10px 14px; }
 .notice.info { background: #eaf5f1; border-color: #a9d6c6; }
 .notice.info button { margin-top: 8px; }
+.row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid #eef0ef; }
+.row input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--c); }
+.row select { font: inherit; padding: 6px; border-radius: 8px; }
+#alertNext { margin-top: 10px; }

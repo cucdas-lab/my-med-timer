@@ -59,6 +59,17 @@
   </section>
 
   <section class="card">
+    <details id="alertSettings">
+      <summary>알림 설정</summary>
+      <div id="alertToggles" class="toggles"></div>
+      <label class="row">금식 시작 미리 알림
+        <select id="preFast"><option value="0">끔</option><option value="10">10분 전</option><option value="30">30분 전</option></select>
+      </label>
+      <div id="alertNext" class="muted"></div>
+    </details>
+  </section>
+
+  <section class="card">
     <h2>복용 기록</h2>
     <ul id="history" class="list"></ul>
     <details>

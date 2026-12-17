@@ -4,6 +4,7 @@
 // 이 규칙은 사용자가 정한 일정 관리 규칙이며, 의학적 복용 지침이 아니다.
 
 export const HOUR = 60 * 60 * 1000;
+const MIN = 60 * 1000;
 
 export const RULES = {
   normalIntervalHours: 24, // 정상 복용 후 다음 목표
@@ -235,25 +236,52 @@ export function normalizeState(raw) {
   return { ...base, ...raw, schemaVersion: SCHEMA_VERSION };
 }
 
+// 알림 종류별 켜기/끄기와 금식 시작 미리 알림(분). 기본값은 모두 켜짐, 미리 알림 없음.
+export const ALERT_KINDS = [
+  { key: "fastStart", label: "금식 시작 (복약 가능시간 시작)" },
+  { key: "target", label: "목표 복약시간" },
+  { key: "windowEndingSoon", label: "복약 가능시간 30분 남음" },
+  { key: "windowEnd", label: "복약 가능시간 종료" },
+  { key: "postFastEnd", label: "복용 후 금식 종료" },
+];
+export const PRE_FAST_OPTIONS = [0, 10, 30];
+
+export function defaultAlertSettings() {
+  return { ...Object.fromEntries(ALERT_KINDS.map((k) => [k.key, true])), preFastMinutes: 0 };
+}
+export function normalizeAlertSettings(raw) {
+  const base = defaultAlertSettings();
+  if (!raw || typeof raw !== "object") return base;
+  for (const k of ALERT_KINDS) if (typeof raw[k.key] === "boolean") base[k.key] = raw[k.key];
+  if (PRE_FAST_OPTIONS.includes(raw.preFastMinutes)) base.preFastMinutes = raw.preFastMinutes;
+  return base;
+}
+
 // 현재 상태에서 예정된 알림 목록 (모두 다시 계산해서 재설정한다)
-export function upcomingAlerts(state, now = Date.now()) {
+export function upcomingAlerts(state, now = Date.now(), settings = defaultAlertSettings()) {
   const s = scheduleFor(state);
+  const on = normalizeAlertSettings(settings);
   const list = [];
   if (s.postDoseFastingEnd) {
     list.push({ key: "postFastEnd", at: s.postDoseFastingEnd, title: "복용 후 금식 종료", body: "복용 후 1시간 금식이 끝났어요." });
   }
   if (s.finalTargetDoseTime) {
+    if (on.preFastMinutes) {
+      list.push({ key: "preFast", at: iso(ms(s.fastingStart) - on.preFastMinutes * MIN), title: `${on.preFastMinutes}분 뒤 금식 시작`, body: `${on.preFastMinutes}분 뒤부터 복용 전 금식 시간이에요. 필요하면 지금 식사를 마쳐 주세요.` });
+    }
     list.push({ key: "fastStart", at: s.fastingStart, title: "금식 시작", body: "지금부터 복용 전 금식 시간이에요. 복약 가능시간이 시작됐어요." });
     list.push({ key: "target", at: s.finalTargetDoseTime, title: "목표 복약시간", body: "목표 복약시간이에요. 복용하셨다면 앱에서 직접 기록해 주세요." });
-    list.push({ key: "windowEndingSoon", at: iso(ms(s.windowEnd) - 30 * 60 * 1000), title: "복약 가능시간 30분 남음", body: "복약 가능시간이 곧 끝나요." });
+    list.push({ key: "windowEndingSoon", at: iso(ms(s.windowEnd) - 30 * MIN), title: "복약 가능시간 30분 남음", body: "복약 가능시간이 곧 끝나요." });
     list.push({ key: "windowEnd", at: s.windowEnd, title: "복약 가능시간 종료", body: "이번 주기는 미복용으로 기록돼요. 다음 복용은 처방 지침을 확인하세요." });
   }
-  return list.filter((a) => ms(a.at) > ms(now)).sort((a, b) => ms(a.at) - ms(b.at));
+  return list
+    .filter((a) => a.key === "preFast" || on[a.key])
+    .filter((a) => ms(a.at) > ms(now))
+    .sort((a, b) => ms(a.at) - ms(b.at));
 }
 
 // 입력값 점검: 이상해 보이는 입력에 경고 문구를 만든다.
 // errors는 저장을 막고, warnings는 확인을 받은 뒤 저장한다.
-const MIN = 60 * 1000;
 const CLOSE_DOSE_HOURS = 12; // 다른 복용 기록과 이보다 가까우면 중복 의심
 const OLD_DAYS = 30;
 const FAR_TARGET_DAYS = 7;

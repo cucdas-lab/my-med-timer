@@ -1,8 +1,8 @@
 import {
   recordDose, applyMissedCycles, adjustTarget, editDoseTime,
-  scheduleFor, upcomingAlerts, STATUS, deviationText, dismissTimingNotice, doseInputCheck, targetInputCheck,
+  scheduleFor, upcomingAlerts, STATUS, deviationText, dismissTimingNotice, doseInputCheck, targetInputCheck, ALERT_KINDS,
 } from "./logic.js";
-import { loadState, saveState } from "./storage.js";
+import { loadState, saveState, loadAlertSettings, saveAlertSettings } from "./storage.js";
 
 const $ = (id) => document.getElementById(id);
 const fmt = (v) => v ? new Date(v).toLocaleString("ko-KR", { month: "numeric", day: "numeric", weekday: "short", hour: "2-digit", minute: "2-digit" }) : "-";
@@ -13,6 +13,7 @@ const fromInput = (s) => (s ? new Date(s).toISOString() : null);
 
 let state = loadState();
 let alertTimers = [];
+let alertSettings = loadAlertSettings();
 
 function commit(next) {
   const hadSkips = state.cycles.filter((c) => c.status === STATUS.SKIPPED).length;
@@ -121,7 +122,11 @@ async function notify(title, body) {
 }
 function rescheduleAlerts() {
   alertTimers.forEach(clearTimeout);
-  alertTimers = upcomingAlerts(state).map((a) => {
+  const alerts = upcomingAlerts(state, Date.now(), alertSettings);
+  $("alertNext").textContent = alerts.length
+    ? "다음 알림: " + alerts.slice(0, 3).map((a) => `${fmt(a.at)} ${a.title}`).join(", ")
+    : "예정된 알림이 없어요";
+  alertTimers = alerts.map((a) => {
     const delay = new Date(a.at).getTime() - Date.now();
     return delay < 2 ** 31 ? setTimeout(() => { notify(a.title, a.body); tick(); }, delay) : null;
   });
@@ -188,6 +193,26 @@ $("adjustBtn").onclick = () => {
   commit(adjustTarget(state, v));
 };
 $("resetAdjustBtn").onclick = () => { if (state.adjustedTargetDoseTime) commit(adjustTarget(state, null)); };
+// 알림 설정: 종류별 켜기/끄기, 금식 시작 미리 알림
+function renderAlertSettings() {
+  $("alertToggles").innerHTML = "";
+  ALERT_KINDS.forEach((k) => {
+    const label = document.createElement("label");
+    label.className = "row";
+    const cb = document.createElement("input");
+    cb.type = "checkbox"; cb.checked = alertSettings[k.key];
+    cb.onchange = () => { alertSettings = { ...alertSettings, [k.key]: cb.checked }; saveAlertSettings(alertSettings); rescheduleAlerts(); };
+    label.append(k.label, cb);
+    $("alertToggles").append(label);
+  });
+  $("preFast").value = String(alertSettings.preFastMinutes);
+}
+$("preFast").onchange = () => {
+  alertSettings = { ...alertSettings, preFastMinutes: Number($("preFast").value) };
+  saveAlertSettings(alertSettings);
+  rescheduleAlerts();
+};
+renderAlertSettings();
 $("timingNoticeClose").onclick = () => commit(dismissTimingNotice(state));
 $("notifyBtn").onclick = async () => {
   let p = notifyPermission();
