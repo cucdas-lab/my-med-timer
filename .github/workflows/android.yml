@@ -33,10 +33,14 @@ jobs:
           java-version: 21
 
       - uses: android-actions/setup-android@v3
+        id: sdk
 
       - run: npm ci
+        id: npmci
       - run: npm test
+        id: test
       - run: npm run android:sync
+        id: sync
 
       # 서명 키: 처음 한 번 만들어 KEYSTORE_PASSWORD로 암호화해 저장소에 저장하고, 이후에는 풀어서 쓴다.
       # 키 원본은 저장소에 올라가지 않는다.
@@ -64,8 +68,24 @@ jobs:
           echo "KEYSTORE_FILE=$KS" >> "$GITHUB_ENV"
 
       - name: Build APK
+        id: gradle
         working-directory: android
-        run: ./gradlew --no-daemon assembleRelease
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon assembleRelease 2>&1 | tee "$RUNNER_TEMP/gradle.log"
+
+      # 실패하면 원인을 Annotations에 남긴다
+      - name: Report failure
+        if: failure()
+        run: |
+          echo "steps: sdk=${{ steps.sdk.outcome }} npmci=${{ steps.npmci.outcome }} test=${{ steps.test.outcome }} sync=${{ steps.sync.outcome }} gradle=${{ steps.gradle.outcome }}"
+          echo "::error title=steps::sdk=${{ steps.sdk.outcome }} npmci=${{ steps.npmci.outcome }} test=${{ steps.test.outcome }} sync=${{ steps.sync.outcome }} gradle=${{ steps.gradle.outcome }}"
+          if [ -f "$RUNNER_TEMP/gradle.log" ]; then
+            msg=$(grep -E -A12 "What went wrong|^e: |error:" "$RUNNER_TEMP/gradle.log" | head -60 || true)
+            [ -z "$msg" ] && msg=$(tail -40 "$RUNNER_TEMP/gradle.log")
+            msg="${msg//'%'/'%25'}"; msg="${msg//$'\n'/'%0A'}"; msg="${msg//$'\r'/'%0D'}"
+            echo "::error title=gradle::$msg"
+          fi
 
       - name: Rename APK
         if: env.KEYSTORE_FILE != ''
