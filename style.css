@@ -26,3 +26,5 @@ details { margin-top: 10px; } summary { color: var(--c); cursor: pointer; }
 dialog { border: none; border-radius: 14px; width: min(92vw, 420px); }
 menu { display: flex; gap: 8px; justify-content: flex-end; padding: 0; }
 menu .primary { width: auto; font-size: 1rem; padding: 10px 14px; }
+.notice.info { background: #eaf5f1; border-color: #a9d6c6; }
+.notice.info button { margin-top: 8px; }

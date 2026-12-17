@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   emptyState, recordDose, applyMissedCycles, adjustTarget, editDoseTime,
-  scheduleFor, upcomingAlerts, STATUS,
+  scheduleFor, upcomingAlerts, STATUS, deviationText, dismissTimingNotice,
 } from "../logic.js";
 import { loadState, saveState } from "../storage.js";
 
@@ -139,4 +139,38 @@ test("호환: 빈 저장소나 깨진 데이터도 빈 상태로 시작", () => 
   assert.equal(loadState(storage).doses.length, 0);
   storage.setItem("myMedTimer.v1", "{broken");
   assert.equal(loadState(storage).doses.length, 0);
+});
+
+test("G: 목표 12/18 08:00보다 40분 늦게 복용 → 복용 후 금식과 다음 금식 시작이 실제 시간 기준으로 바뀌고 안내 생성", () => {
+  const s = recordDose(afterA(), kst("12-18T08:40"), kst("12-18T08:41"));
+  const n = s.timingNotice;
+  assert.equal(n.kind, "recorded");
+  assert.equal(n.deviationMinutes, 40);
+  assert.equal(n.targetTime, kst("12-18T08:00"));
+  assert.equal(n.postDoseFastingEnd, kst("12-18T09:40"));
+  assert.equal(n.nextTargetDoseTime, kst("12-19T08:40"));
+  assert.equal(n.nextFastingStart, kst("12-19T06:40"));
+  assert.equal(deviationText(n.deviationMinutes), "목표보다 40분 늦게 복용했어요");
+  const post = upcomingAlerts(s, kst("12-18T08:41")).find((a) => a.key === "postFastEnd");
+  assert.equal(post.at, kst("12-18T09:40"));
+  assert.equal(dismissTimingNotice(s).timingNotice, null);
+});
+
+test("G2: 일찍 복용 / 정확히 목표시간 복용 / 첫 복용", () => {
+  const early = recordDose(afterA(), kst("12-18T06:30"), kst("12-18T06:31"));
+  assert.equal(early.timingNotice.deviationMinutes, -90);
+  assert.equal(deviationText(-90), "목표보다 1시간 30분 일찍 복용했어요");
+  assert.equal(recordDose(afterA(), kst("12-18T08:00"), kst("12-18T08:01")).timingNotice, null);
+  assert.equal(afterA().timingNotice, null);
+});
+
+test("G3: 실제 복용시간 수정 → 수정된 시간 기준 금식 안내", () => {
+  const s1 = recordDose(afterA(), kst("12-18T08:00"), kst("12-18T08:01"));
+  const dose = s1.doses.at(-1);
+  const s2 = editDoseTime(s1, dose.id, kst("12-18T09:15"), kst("12-18T10:00"));
+  const n = s2.timingNotice;
+  assert.equal(n.kind, "edited");
+  assert.equal(n.deviationMinutes, 75);
+  assert.equal(n.postDoseFastingEnd, kst("12-18T10:15"));
+  assert.equal(n.nextFastingStart, kst("12-19T07:15"));
 });

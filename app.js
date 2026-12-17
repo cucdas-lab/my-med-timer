@@ -1,6 +1,6 @@
 import {
   recordDose, applyMissedCycles, adjustTarget, editDoseTime,
-  scheduleFor, upcomingAlerts, STATUS,
+  scheduleFor, upcomingAlerts, STATUS, deviationText, dismissTimingNotice,
 } from "./logic.js";
 import { loadState, saveState } from "./storage.js";
 
@@ -16,12 +16,28 @@ let alertTimers = [];
 
 function commit(next) {
   const hadSkips = state.cycles.filter((c) => c.status === STATUS.SKIPPED).length;
+  const prevNotice = state.timingNotice?.createdAt;
   state = next;
   saveState(state);
   const nowSkips = state.cycles.filter((c) => c.status === STATUS.SKIPPED).length;
   if (nowSkips > hadSkips) notify("복약 가능시간 종료", "이번 주기는 미복용으로 기록됐어요. 다음 복용은 처방 지침을 확인하세요.");
+  if (state.timingNotice && state.timingNotice.createdAt !== prevNotice) {
+    const t = timingNoticeText(state.timingNotice);
+    notify("금식시간이 바뀌었어요", t.join("\n"));
+  }
   render();
   rescheduleAlerts();
+}
+
+// 목표와 다른 시간 복용 → 실제 복용시간 기준으로 바뀐 금식시간 안내 문구
+function timingNoticeText(n) {
+  const s = scheduleFor(state);
+  const lines = [n.kind === "edited"
+    ? `복용시간을 ${fmt(n.doseTime)}로 수정했어요. ${deviationText(n.deviationMinutes)}.`
+    : `${deviationText(n.deviationMinutes)}.`];
+  if (new Date(n.postDoseFastingEnd) > new Date()) lines.push(`복용 후 금식: ${fmtTime(n.postDoseFastingEnd)}까지`);
+  if (s.fastingStart) lines.push(`다음 금식 시작: ${fmt(s.fastingStart)} (다음 목표 ${fmt(s.finalTargetDoseTime)})`);
+  return lines;
 }
 
 function tick() {
@@ -43,6 +59,11 @@ function render() {
   const pf = s.postDoseFastingEnd;
   $("postFast").textContent = pf && new Date(pf) > new Date() ? `복용 후 금식: ${fmtTime(pf)}까지` : "";
   $("skipNotice").hidden = state.previousCycleStatus !== STATUS.SKIPPED;
+  $("timingNotice").hidden = !state.timingNotice;
+  if (state.timingNotice) {
+    $("timingNoticeText").innerHTML = "";
+    timingNoticeText(state.timingNotice).forEach((t) => { const d = document.createElement("div"); d.textContent = t; $("timingNoticeText").append(d); });
+  }
   $("adjustAt").value = toInput(s.finalTargetDoseTime);
 
   const doseById = Object.fromEntries(state.doses.map((d) => [d.id, d]));
@@ -126,6 +147,7 @@ $("adjustBtn").onclick = () => {
   if (v) commit(adjustTarget(state, v));
 };
 $("resetAdjustBtn").onclick = () => { if (state.adjustedTargetDoseTime) commit(adjustTarget(state, null)); };
+$("timingNoticeClose").onclick = () => commit(dismissTimingNotice(state));
 $("notifyBtn").onclick = async () => { await Notification.requestPermission(); updateNotifyBtn(); rescheduleAlerts(); };
 document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
 

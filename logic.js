@@ -36,6 +36,7 @@ export function emptyState() {
     adjustedTargetDoseTime: null,
     finalTargetDoseTime: null,
     targetAdjustmentHistory: [],
+    timingNotice: null, // 목표와 다른 시간에 복용했을 때 바뀐 금식시간 안내
   };
 }
 
@@ -100,7 +101,40 @@ export function recordDose(prev, time, now = Date.now()) {
   state.previousCycleStatus = STATUS.TAKEN;
   state.consecutiveSkips = 0;
   state.adjustedTargetDoseTime = null; // 새 주기는 새 기본값에서 시작
-  return recomputeTargets(state);
+  recomputeTargets(state);
+  state.timingNotice = timingNoticeFor(state, dose.time, sched.finalTargetDoseTime, "recorded", now);
+  return state;
+}
+
+// 실제 복용시간이 목표와 다르면, 실제 시간 기준으로 바뀐 금식시간을 안내한다.
+// (계산 자체는 항상 실제 복용시간 기준이며, 이 함수는 안내 문구만 만든다)
+export function timingNoticeFor(state, doseTime, targetTime, kind, now = Date.now()) {
+  if (!targetTime) return null;
+  const deviationMinutes = Math.round((ms(doseTime) - ms(targetTime)) / 60000);
+  if (kind === "recorded" && deviationMinutes === 0) return null;
+  const s = scheduleFor(state);
+  return {
+    kind, // recorded: 복용 기록, edited: 복용시간 수정
+    createdAt: iso(now),
+    doseTime: iso(ms(doseTime)),
+    targetTime,
+    deviationMinutes,
+    postDoseFastingEnd: iso(ms(doseTime) + RULES.fastAfterHours * HOUR),
+    nextTargetDoseTime: s.finalTargetDoseTime,
+    nextFastingStart: s.fastingStart,
+  };
+}
+
+// "1시간 20분" 형식
+export function formatDuration(minutes) {
+  const m = Math.abs(minutes);
+  const h = Math.floor(m / 60), r = m % 60;
+  return [h ? `${h}시간` : "", r ? `${r}분` : ""].filter(Boolean).join(" ") || "0분";
+}
+
+export function deviationText(minutes) {
+  if (minutes === 0) return "목표시간에 맞춰 복용했어요";
+  return `목표보다 ${formatDuration(minutes)} ${minutes > 0 ? "늦게" : "일찍"} 복용했어요`;
 }
 
 // 2. 복약 가능시간이 끝났는데 기록이 없으면 미복용/건너뜀으로 기록.
@@ -170,7 +204,14 @@ export function editDoseTime(prev, doseId, newTime, now = Date.now()) {
     });
     state.adjustedTargetDoseTime = null;
   }
-  return recomputeTargets(state);
+  recomputeTargets(state);
+  const cycle = state.cycles.find((c) => c.doseId === doseId);
+  state.timingNotice = timingNoticeFor(state, dose.time, cycle?.targetTime, "edited", now);
+  return state;
+}
+
+export function dismissTimingNotice(prev) {
+  return { ...clone(prev), timingNotice: null };
 }
 
 // 저장된 데이터를 읽을 때 빠진 항목을 채운다 (이전 버전 호환)
