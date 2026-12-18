@@ -267,14 +267,14 @@ $("notifyBtn").onclick = async () => {
 };
 document.addEventListener("visibilitychange", () => { if (!document.hidden) { tick(); updateNotifyBtn(); } });
 
-// 앱 안 업데이트 확인: GitHub 최신 릴리스 번호만 확인한다 (6시간에 한 번)
+// 앱 안 업데이트 확인: GitHub 최신 릴리스 번호만 확인한다 (앱을 열거나 돌아올 때, 30분에 한 번)
 const UPDATE_KEY = "myMedTimer.updateCheck";
 const RELEASES_API = "https://api.github.com/repos/cucdas-lab/my-med-timer/releases/latest";
 async function checkForUpdate(current) {
   let cached = null;
   try { cached = JSON.parse(localStorage.getItem(UPDATE_KEY)); } catch {}
   let tag = cached?.tag;
-  if (!cached || Date.now() - cached.at > 6 * 3600e3) {
+  if (!cached || Date.now() - cached.at > 30 * 60e3) {
     try {
       const r = await fetch(RELEASES_API, { headers: { Accept: "application/vnd.github+json" } });
       if (r.ok) tag = (await r.json()).tag_name;
@@ -307,7 +307,11 @@ async function checkForUpdate(current) {
 
 // 제목 옆 버전 표시
 if (isNative) {
-  nativeAppInfo().then((i) => { $("version").textContent = `v${i.versionName}`; checkForUpdate(i.versionName); })
+  nativeAppInfo().then((i) => {
+    $("version").textContent = `v${i.versionName}`;
+    checkForUpdate(i.versionName);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) checkForUpdate(i.versionName); });
+  })
     .catch(() => { $("version").textContent = ""; });
 } else {
   $("version").textContent = "웹";
