@@ -1,9 +1,10 @@
 import {
   recordDose, applyMissedCycles, adjustTarget, editDoseTime,
-  scheduleFor, upcomingAlerts, STATUS, deviationText, dismissTimingNotice, doseInputCheck, targetInputCheck, ALERT_KINDS, widgetPayload,
+  scheduleFor, upcomingAlerts, STATUS, deviationText, dismissTimingNotice, doseInputCheck, targetInputCheck, ALERT_KINDS, widgetPayload, isNewerVersion,
 } from "./logic.js";
 import { loadState, saveState, loadAlertSettings, saveAlertSettings } from "./storage.js";
-import { isNative, nativeSetup, nativePermissionStatus, nativeRequestPermissions, nativeSchedule, nativeNotifyNow, nativeUpdateWidget, nativeAppInfo } from "./native.js";
+import { isNative, nativeSetup, nativePermissionStatus, nativeRequestPermissions, nativeSchedule, nativeNotifyNow, nativeUpdateWidget, nativeAppInfo,
+  nativeCanInstallUpdates, nativeOpenInstallSettings, nativeInstallUpdate } from "./native.js";
 
 const $ = (id) => document.getElementById(id);
 const fmt = (v) => v ? new Date(v).toLocaleString("ko-KR", { month: "numeric", day: "numeric", weekday: "short", hour: "2-digit", minute: "2-digit" }) : "-";
@@ -266,9 +267,47 @@ $("notifyBtn").onclick = async () => {
 };
 document.addEventListener("visibilitychange", () => { if (!document.hidden) { tick(); updateNotifyBtn(); } });
 
-// 화면 아래 버전 표시
+// 앱 안 업데이트 확인: GitHub 최신 릴리스 번호만 확인한다 (6시간에 한 번)
+const UPDATE_KEY = "myMedTimer.updateCheck";
+const RELEASES_API = "https://api.github.com/repos/cucdas-lab/my-med-timer/releases/latest";
+async function checkForUpdate(current) {
+  let cached = null;
+  try { cached = JSON.parse(localStorage.getItem(UPDATE_KEY)); } catch {}
+  let tag = cached?.tag;
+  if (!cached || Date.now() - cached.at > 6 * 3600e3) {
+    try {
+      const r = await fetch(RELEASES_API, { headers: { Accept: "application/vnd.github+json" } });
+      if (r.ok) tag = (await r.json()).tag_name;
+      localStorage.setItem(UPDATE_KEY, JSON.stringify({ at: Date.now(), tag }));
+    } catch { /* 오프라인이면 다음에 */ }
+  }
+  if (!tag || !isNewerVersion(tag, current)) return;
+  $("updateText").textContent = `새 버전(${tag})이 있어요 · 지금 v${current}`;
+  $("updateHelp").textContent = "업데이트를 누르면 받아서 설치 화면을 열어요. 기록은 그대로 남아요.";
+  $("updateNotice").hidden = false;
+  $("updateBtn").onclick = async () => {
+    if (!(await nativeCanInstallUpdates())) {
+      $("updateHelp").textContent = "처음 한 번만: 다음 화면에서 'My Med Timer에서 설치 허용'을 켜고 돌아와서 업데이트를 다시 눌러 주세요.";
+      await nativeOpenInstallSettings();
+      return;
+    }
+    $("updateBtn").disabled = true;
+    $("updateBtn").textContent = "받는 중...";
+    try {
+      await nativeInstallUpdate(tag);
+      $("updateHelp").textContent = "설치 화면에서 '업데이트'(또는 '설치')를 눌러 주세요.";
+    } catch (e) {
+      $("updateHelp").textContent = `업데이트를 받지 못했어요: ${e?.message ?? e}. 잠시 뒤 다시 눌러 주세요.`;
+    } finally {
+      $("updateBtn").disabled = false;
+      $("updateBtn").textContent = "업데이트";
+    }
+  };
+}
+
+// 제목 옆 버전 표시
 if (isNative) {
-  nativeAppInfo().then((i) => { $("version").textContent = `v${i.versionName}`; })
+  nativeAppInfo().then((i) => { $("version").textContent = `v${i.versionName}`; checkForUpdate(i.versionName); })
     .catch(() => { $("version").textContent = ""; });
 } else {
   $("version").textContent = "웹";

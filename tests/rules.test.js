@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   normalizeState, emptyState, recordDose, applyMissedCycles, adjustTarget, editDoseTime,
-  scheduleFor, upcomingAlerts, STATUS, deviationText, dismissTimingNotice, doseInputCheck, targetInputCheck, defaultAlertSettings, widgetPayload,
+  scheduleFor, upcomingAlerts, STATUS, deviationText, dismissTimingNotice, doseInputCheck, targetInputCheck, defaultAlertSettings, widgetPayload, isNewerVersion,
 } from "../logic.js";
 import { loadState, saveState, loadAlertSettings, saveAlertSettings } from "../storage.js";
 
@@ -279,4 +279,13 @@ test("M: 위젯 데이터 - 현재 주기, 놓쳤을 때 이어질 주기, 마�
   assert.equal(w.lastDose.time, kst("12-17T08:00"));
   assert.equal(w.lastDose.postFastEnd, kst("12-17T09:00"));
   assert.equal(widgetPayload(emptyState()).cycles.length, 0);
+});
+
+test("N: 업데이트 버전 비교", () => {
+  assert.equal(isNewerVersion("v1.0.10", "1.0.9"), true);
+  assert.equal(isNewerVersion("v1.0.9", "1.0.9"), false);
+  assert.equal(isNewerVersion("v1.0.8", "1.0.9"), false);
+  assert.equal(isNewerVersion("v1.1.0", "1.0.99"), true);
+  assert.equal(isNewerVersion("latest", "1.0.9"), false);
+  assert.equal(isNewerVersion(undefined, "1.0.9"), false);
 });

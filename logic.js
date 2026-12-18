@@ -409,3 +409,15 @@ export function widgetPayload(state, lookaheadCycles = 2) {
   }
   return { version: 1, cycles, lastDose, postFastHours: RULES.fastAfterHours };
 }
+
+// 업데이트 확인: "v1.0.12" 같은 릴리스 이름이 현재 버전("1.0.9")보다 새것인지
+export function isNewerVersion(tag, current) {
+  const parse = (v) => String(v ?? "").replace(/^v/, "").split(".").map((x) => parseInt(x, 10));
+  const a = parse(tag), b = parse(current);
+  if (a.some(Number.isNaN) || b.some(Number.isNaN)) return false;
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const d = (a[i] ?? 0) - (b[i] ?? 0);
+    if (d) return d > 0;
+  }
+  return false;
+}

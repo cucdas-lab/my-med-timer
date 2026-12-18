@@ -65,3 +65,15 @@ export async function nativeUpdateWidget(payload) {
 export async function nativeAppInfo() {
   return Widget.info();
 }
+
+// 앱 안 업데이트
+const Update = isNative ? plugin("AppUpdate") : null;
+export async function nativeCanInstallUpdates() {
+  return (await Update.canInstall()).allowed;
+}
+export async function nativeOpenInstallSettings() {
+  return Update.openInstallSettings();
+}
+export async function nativeInstallUpdate(tag) {
+  return Update.downloadAndInstall({ tag });
+}
