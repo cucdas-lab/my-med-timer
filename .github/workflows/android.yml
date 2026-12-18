@@ -31,6 +31,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+          cache: gradle
 
       # ubuntu-latest에는 Android SDK가 미리 설치돼 있다 (ANDROID_HOME)
       - name: Check Android SDK
@@ -74,7 +75,11 @@ jobs:
         working-directory: android
         run: |
           set -o pipefail
-          ./gradlew --no-daemon assembleRelease 2>&1 | tee "$RUNNER_TEMP/gradle.log"
+          # 의존성 내려받기가 가끔 네트워크 문제로 실패해서 한 번 더 시도한다
+          ./gradlew --no-daemon assembleRelease 2>&1 | tee "$RUNNER_TEMP/gradle.log" || {
+            echo "재시도..."; sleep 20
+            ./gradlew --no-daemon assembleRelease 2>&1 | tee "$RUNNER_TEMP/gradle.log"
+          }
 
       # 실패하면 원인을 Annotations에 남긴다
       - name: Report failure
