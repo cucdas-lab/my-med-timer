@@ -20,3 +20,20 @@
 npm test
 ```
 요구사항의 테스트 A~F와 금식시간 변경 안내 테스트(G)가 `tests/rules.test.js`에 있습니다.
+
+## 안드로이드 앱
+앱으로 설치하면 알림이 폰 시스템 알람으로 예약돼서 앱이 꺼져 있어도 울립니다.
+복용을 놓쳤을 때 이어질 다음 주기(마지막 복용 +48시간) 알림도 미리 예약해 두고, 복용을 기록하면 전부 다시 계산합니다.
+
+- 최신 APK: https://github.com/cucdas-lab/my-med-timer/releases/latest/download/my-med-timer.apk
+- 설치: 폰 크롬에서 위 링크로 APK를 받아 열기 → "출처를 알 수 없는 앱" 허용 → 설치. Play 프로텍트 경고가 뜨면 세부정보에서 "무시하고 설치".
+- 설치 후 앱 상단 **알림 권한 설정**에서 알림과 **알람 및 리마인더**를 허용하고, 배터리 사용을 **제한 없음**으로 바꿔 주세요.
+- main에 올릴 때마다 GitHub Actions가 테스트 후 APK를 만들어 Releases에 올립니다 (`.github/workflows/android.yml`). 새 APK를 덮어 설치하면 기록이 유지됩니다.
+- 서명 키는 첫 빌드 때 GitHub Actions가 만들고, 저장소 Secret `KEYSTORE_PASSWORD`로 암호화해서 `android/keystore/my-med-timer.jks.enc`로만 저장합니다. 키 원본과 비밀번호는 저장소에 올라가지 않습니다. 비밀번호를 바꾸거나 잃어버리면 새 키가 필요하고, 그때는 앱을 지우고 다시 설치해야 합니다.
+
+로컬 빌드 (Node 24, JDK 21, Android SDK 필요, 서명 없이 빌드됨):
+```
+npm ci
+npm run android:sync
+cd android && ./gradlew assembleRelease
+```
