@@ -8,7 +8,7 @@ import { isNative, nativeSetup, nativePermissionStatus, nativeRequestPermissions
 
 const $ = (id) => document.getElementById(id);
 const fmt = (v) => v ? new Date(v).toLocaleString("ko-KR", { month: "numeric", day: "numeric", weekday: "short", hour: "2-digit", minute: "2-digit" }) : "-";
-const fmtTime = (v) => v ? new Date(v).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" }) : "-";
+const fmtTime = (v) => v ? new Date(v).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false }) : "-";
 // datetime-local 입력값 <-> 시간
 const toInput = (v) => { const d = new Date(v ?? Date.now()); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 const fromInput = (s) => (s ? new Date(s).toISOString() : null);
@@ -59,8 +59,6 @@ function render() {
     ? `마지막 복약 ${fmt(state.lastActualDoseTime)} + ${state.nextCycleIntervalHours}시간` +
       (s.isAdjusted ? ` (기본값 ${fmt(state.defaultTargetDoseTime)})` : "")
     : "첫 복약을 기록하거나 목표시간을 정해주세요";
-  const pf = s.postDoseFastingEnd;
-  $("postFast").textContent = pf && new Date(pf) > new Date() ? `복약 후 금식: ${fmtTime(pf)}까지` : "";
   $("skipNotice").hidden = state.previousCycleStatus !== STATUS.SKIPPED;
   $("timingNotice").hidden = !state.timingNotice;
   if (state.timingNotice) {
@@ -73,18 +71,31 @@ function render() {
   $("history").innerHTML = "";
   // 입력 순서가 아니라 시간순(최근이 위)으로 보여준다
   const cycleTime = (c) => new Date((c.doseId && doseById[c.doseId]?.time) || c.targetTime || c.recordedAt).getTime();
+  const todayKey = new Date().toDateString();
+  const dayLabel = (t) => {
+    const d = new Date(t);
+    const md = `${d.getMonth() + 1}월 ${d.getDate()}일`;
+    return d.toDateString() === todayKey ? `오늘 · ${md}` : md;
+  };
   [...state.cycles].filter((c) => !c.voided).sort((a, b) => cycleTime(b) - cycleTime(a)).forEach((c) => {
     const li = document.createElement("li");
     const dose = c.doseId && doseById[c.doseId];
+    const when = document.createElement("span");
+    when.className = "when";
+    const right = document.createElement("span");
+    right.className = "right";
     if (c.status === STATUS.TAKEN && dose) {
-      li.innerHTML = `<span><span class="taken">복약</span> ${fmt(dose.time)}${dose.editedFrom ? " (수정됨)" : ""}</span>`;
+      when.textContent = dayLabel(dose.time);
+      right.innerHTML = `<span class="time">${fmtTime(dose.time)}</span><span class="ok">${dose.editedFrom ? "수정됨" : "완료"}</span>`;
       const b = document.createElement("button");
-      b.className = "small"; b.textContent = "시간 수정";
+      b.className = "small edit"; b.textContent = "수정";
       b.onclick = () => openEdit(dose);
-      li.append(b);
+      right.append(b);
     } else {
-      li.innerHTML = `<span><span class="skipped">미복약·건너뜀</span> 목표 ${fmt(c.targetTime)}</span>`;
+      when.textContent = dayLabel(c.targetTime);
+      right.innerHTML = `<span class="miss">미복약</span><span class="muted">목표 ${fmtTime(c.targetTime)}</span>`;
     }
+    li.append(when, right);
     $("history").append(li);
   });
   if (!state.cycles.length) $("history").innerHTML = '<li class="muted">아직 기록이 없어요</li>';
@@ -93,7 +104,7 @@ function render() {
   renderCountdown();
 }
 
-// 복약 기록 그래프: 최근 14일, 날마다 몇 시에 복약했는지 (점), 목표 시각 (회색 짧은 선), 미복약 (빈 원)
+// 복약 기록 그래프: 최근 14일 실제 복약 시각 (점과 선, 빈 날은 끊김), 날짜별 목표 시각 (노란 점선), 미복약 (빈 원)
 const CHART_DAYS = 14;
 function renderChart() {
   const el = $("doseChart");
@@ -103,58 +114,129 @@ function renderChart() {
   const days = [...Array(CHART_DAYS)].map((_, i) => new Date(today.getTime() - (CHART_DAYS - 1 - i) * 86400e3));
   const index = Object.fromEntries(days.map((d, i) => [dayKey(d), i]));
   const doseById = Object.fromEntries(state.doses.map((d) => [d.id, d]));
-  const pts = [];
+  const taken = {}, targets = {}, skipped = [];
   for (const c of state.cycles) {
     if (c.voided) continue;
     const dose = c.doseId && doseById[c.doseId];
-    const t = new Date(dose ? dose.time : c.targetTime);
-    if (!c.targetTime && !dose) continue;
-    const i = index[dayKey(t)];
-    if (i === undefined) continue;
-    const target = c.targetTime ? new Date(c.targetTime) : null;
-    pts.push({ i, kind: dose ? "taken" : "skipped", m: minutes(t), t, target, ti: target ? index[dayKey(target)] : undefined });
+    if (c.targetTime) {
+      const tt = new Date(c.targetTime), ti = index[dayKey(tt)];
+      if (ti !== undefined) targets[ti] = minutes(tt);
+    }
+    if (dose) {
+      const t = new Date(dose.time), i = index[dayKey(t)];
+      if (i !== undefined && (taken[i] === undefined || t > taken[i].t)) taken[i] = { m: minutes(t), t, target: c.targetTime ? new Date(c.targetTime) : null };
+    } else if (c.targetTime) {
+      const t = new Date(c.targetTime), i = index[dayKey(t)];
+      if (i !== undefined) skipped.push({ i, m: minutes(t), t });
+    }
   }
-  if (!pts.length) { el.innerHTML = ""; el.hidden = true; return; }
+  const values = [...Object.values(taken).map((p) => p.m), ...Object.values(targets), ...skipped.map((p) => p.m)];
+  if (!values.length) { el.innerHTML = ""; el.hidden = true; return; }
   el.hidden = false;
-  const all = pts.flatMap((p) => [p.m, ...(p.target && p.ti === p.i ? [minutes(p.target)] : [])]);
-  let lo = Math.floor((Math.min(...all) - 60) / 60) * 60, hi = Math.ceil((Math.max(...all) + 60) / 60) * 60;
-  if (hi - lo < 240) { const mid = (hi + lo) / 2; lo = Math.max(0, mid - 120); hi = Math.min(1440, mid + 120); }
+  let lo = Math.floor((Math.min(...values) - 30) / 30) * 30, hi = Math.ceil((Math.max(...values) + 30) / 30) * 30;
+  if (hi - lo < 120) { const mid = (hi + lo) / 2; lo = mid - 60; hi = mid + 60; }
   lo = Math.max(0, lo); hi = Math.min(1440, hi);
-  const W = 340, H = 170, L = 40, R = 8, T = 10, B = 24;
+  const W = 340, H = 190, L = 40, R = 10, T = 10, B = 24;
   const x = (i) => L + (i + 0.5) * (W - L - R) / CHART_DAYS;
   const y = (m) => T + (m - lo) / (hi - lo) * (H - T - B);
-  const step = hi - lo > 480 ? 180 : hi - lo > 240 ? 120 : 60;
+  const span = hi - lo;
+  const step = span > 720 ? 180 : span > 360 ? 120 : span > 180 ? 60 : span > 90 ? 30 : 15;
+  const hm = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
   let svg = "";
   for (let m = Math.ceil(lo / step) * step; m <= hi; m += step) {
     svg += `<line x1="${L}" x2="${W - R}" y1="${y(m)}" y2="${y(m)}" class="grid"/>`;
-    svg += `<text x="${L - 6}" y="${y(m) + 4}" class="axis" text-anchor="end">${String(Math.floor(m / 60)).padStart(2, "0")}:00</text>`;
+    svg += `<text x="${L - 6}" y="${y(m) + 3.5}" class="axis" text-anchor="end">${hm(m)}</text>`;
   }
   days.forEach((d, i) => {
-    if (i % 2 === (CHART_DAYS - 1) % 2) svg += `<text x="${x(i)}" y="${H - 6}" class="axis" text-anchor="middle">${i === CHART_DAYS - 1 ? "오늘" : d.getDate()}</text>`;
-  });
-  const hhmm = (d) => d.toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false });
-  for (const p of pts) {
-    if (p.target && p.ti === p.i) {
-      svg += `<line x1="${x(p.i) - 7}" x2="${x(p.i) + 7}" y1="${y(minutes(p.target))}" y2="${y(minutes(p.target))}" class="target"/>`;
+    if (i % 2 === (CHART_DAYS - 1) % 2) {
+      const label = i === CHART_DAYS - 1 ? "오늘" : i === 1 || d.getDate() === 1 ? `${d.getMonth() + 1}/${d.getDate()}` : d.getDate();
+      svg += `<text x="${x(i)}" y="${H - 6}" class="axis" text-anchor="middle">${label}</text>`;
     }
-    const tip = `${p.t.getMonth() + 1}/${p.t.getDate()} ${p.kind === "taken" ? `${hhmm(p.t)} 복약` : "미복약"}${p.target ? ` (목표 ${hhmm(p.target)})` : ""}`;
-    svg += p.kind === "taken"
-      ? `<g class="hit"><circle cx="${x(p.i)}" cy="${y(p.m)}" r="12" fill="transparent"/><circle cx="${x(p.i)}" cy="${y(p.m)}" r="5" class="taken-dot"/><title>${tip}</title></g>`
-      : `<g class="hit"><circle cx="${x(p.i)}" cy="${y(p.m)}" r="12" fill="transparent"/><circle cx="${x(p.i)}" cy="${y(p.m)}" r="5" class="skipped-dot"/><title>${tip}</title></g>`;
+  });
+  // 연속된 날끼리만 선으로 잇는다 (빈 날은 끊김)
+  const path = (pts) => {
+    let d = "", prev = null;
+    for (const [i, m] of pts) { d += `${prev !== null && i === prev + 1 ? "L" : "M"}${x(i).toFixed(1)},${y(m).toFixed(1)} `; prev = i; }
+    return d;
+  };
+  const tpts = Object.keys(targets).map(Number).sort((a, b) => a - b).map((i) => [i, targets[i]]);
+  if (tpts.length) svg += `<path d="${path(tpts)}" class="target-line"/>`;
+  tpts.filter(([i]) => !tpts.some(([j]) => j === i - 1 || j === i + 1)).forEach(([i, m]) => {
+    svg += `<line x1="${x(i) - 8}" x2="${x(i) + 8}" y1="${y(m)}" y2="${y(m)}" class="target-line"/>`;
+  });
+  const dpts = Object.keys(taken).map(Number).sort((a, b) => a - b).map((i) => [i, taken[i].m]);
+  if (dpts.length) svg += `<path d="${path(dpts)}" class="dose-line"/>`;
+  const fmtMD = (t) => `${t.getMonth() + 1}/${t.getDate()}`;
+  for (const [i] of dpts) {
+    const p = taken[i];
+    const tip = `${fmtMD(p.t)} ${fmtTime(p.t)} 복약${p.target ? ` · 목표 ${fmtTime(p.target)}` : ""}`;
+    svg += `<g class="hit" data-tip="${tip}"><circle cx="${x(i)}" cy="${y(p.m)}" r="12" fill="transparent"/><circle cx="${x(i)}" cy="${y(p.m)}" r="4.5" class="taken-dot"/></g>`;
   }
-  el.innerHTML = `<div class="chart-legend"><span><i class="lg taken"></i>복약</span><span><i class="lg target"></i>목표</span><span><i class="lg skipped"></i>미복약</span></div>` +
-    `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="최근 ${CHART_DAYS}일 복약 시각">${svg}</svg>` +
-    `<div id="chartTip" class="muted chart-tip">점을 누르면 시각이 보여요</div>`;
-  el.querySelectorAll(".hit").forEach((g) => { g.onclick = () => { $("chartTip").textContent = g.querySelector("title").textContent; }; });
+  for (const p of skipped) {
+    svg += `<g class="hit" data-tip="${fmtMD(p.t)} 미복약 · 목표 ${fmtTime(p.t)}"><circle cx="${x(p.i)}" cy="${y(p.m)}" r="12" fill="transparent"/><circle cx="${x(p.i)}" cy="${y(p.m)}" r="4.5" class="skipped-dot"/></g>`;
+  }
+  el.innerHTML = `<div class="chart-title">실제 복약 시간 · 최근 ${CHART_DAYS}일</div>` +
+    `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="최근 ${CHART_DAYS}일 실제 복약 시간">${svg}</svg>` +
+    `<div class="chart-foot"><span><i class="dash"></i>목표 복약시간</span><span><i class="ring"></i>미복약 · 빈 날은 기록 없음</span></div>` +
+    `<div id="chartTip" class="chart-tip">점을 누르면 시각이 보여요</div>`;
+  el.querySelectorAll(".hit").forEach((g) => { g.onclick = () => { $("chartTip").textContent = g.dataset.tip; }; });
+}
+
+// 위쪽 타이머 카드: 남은 시간 큰 숫자, 막대 (복약 전 금식, 목표, 복약 후 금식, 지금)
+function bigDuration(ms) {
+  const m = Math.max(0, Math.ceil(ms / 60000));
+  const h = Math.floor(m / 60), r = m % 60;
+  const part = (n, u) => `<span class="num">${n}</span><span class="unit">${u}</span>`;
+  return h ? part(h, "시간") + (r ? part(r, "분") : "") : part(r, "분");
+}
+function renderHero() {
+  const now = Date.now();
+  const H = 3600e3;
+  const s = scheduleFor(state);
+  const t = (v) => (v ? new Date(v).getTime() : null);
+  const last = t(state.lastActualDoseTime);
+  let v = null;
+  if (last && now < last + H) {
+    const dose = state.doses.find((d) => d.time === state.lastActualDoseTime);
+    const cyc = dose && state.cycles.find((c) => c.doseId === dose.id && !c.voided);
+    const pre = (t(cyc?.targetTime) ?? last) - 2 * H;
+    v = { pre, mark: last, post: last + H, taken: true, pill: ["복약 후 금식", "post"],
+      big: bigDuration(last + H - now), caption: `복약 후 금식 <b>${fmtTime(last + H)}</b> 까지 남았어요`, markLabel: `${fmtTime(last)} 복약` };
+  } else if (s.finalTargetDoseTime) {
+    const target = t(s.finalTargetDoseTime), pre = t(s.fastingStart), we = t(s.windowEnd);
+    v = { pre, mark: target, post: target + H, taken: false, markLabel: `${fmtTime(target)} 목표` };
+    if (now < pre) Object.assign(v, { pill: ["복약 예정", ""], big: bigDuration(target - now), caption: `목표 시간 <b>${fmtTime(target)}</b> 까지 남았어요 · 금식은 ${fmtTime(pre)}부터` });
+    else if (now < target) Object.assign(v, { pill: ["금식 중", "fasting"], big: bigDuration(target - now), caption: `목표 시간 <b>${fmtTime(target)}</b> 까지 남았어요` });
+    else Object.assign(v, { pill: ["복약 가능", "window"], big: bigDuration(we - now), caption: `복약 가능시간 <b>${fmtTime(we)}</b> 까지 남았어요` });
+  }
+  if (!v) {
+    $("heroBig").innerHTML = "-";
+    $("heroCaption").textContent = "첫 복약을 기록하거나 목표 복약시간을 설정해 주세요";
+    $("phasePill").textContent = "기록 없음"; $("phasePill").className = "pill";
+    $("timeline").hidden = true; $("timelineLegend").hidden = true;
+    return;
+  }
+  $("heroBig").innerHTML = v.big;
+  $("heroCaption").innerHTML = v.caption;
+  $("phasePill").textContent = v.pill[0];
+  $("phasePill").className = `pill ${v.pill[1]}`;
+  const start = v.pre - 30 * 60e3, end = v.post + 30 * 60e3;
+  const pct = (ms) => Math.min(100, Math.max(0, ((ms - start) / (end - start)) * 100));
+  const nowLabel = `${now < start ? "◀ " : ""}지금 ${fmtTime(now)}${now > end ? " ▶" : ""}`;
+  const clampPct = (p) => Math.min(88, Math.max(12, p));
+  $("timeline").innerHTML =
+    `<div class="track"><div class="seg pre" style="left:${pct(v.pre)}%;width:${pct(v.mark) - pct(v.pre)}%"></div>` +
+    `<div class="seg post${v.taken ? "" : " planned"}" style="left:${pct(v.mark)}%;width:${pct(v.post) - pct(v.mark)}%"></div></div>` +
+    `<div class="now" style="left:${pct(now)}%"></div><div class="mark" style="left:${pct(v.mark)}%"></div>` +
+    `<span class="tl nowl" style="left:${clampPct(pct(now))}%">${nowLabel}</span>` +
+    `<span class="tl" style="left:${clampPct(pct(v.pre))}%">${fmtTime(v.pre)}</span>` +
+    `<span class="tl markl" style="left:${clampPct(pct(v.mark))}%">${v.markLabel}</span>` +
+    `<span class="tl" style="left:${clampPct(pct(v.post))}%">${fmtTime(v.post)}</span>`;
+  $("timeline").hidden = false; $("timelineLegend").hidden = false;
 }
 
 function renderCountdown() {
-  const s = scheduleFor(state);
-  if (!s.finalTargetDoseTime) { $("countdown").textContent = ""; return; }
-  const now = Date.now();
-  const ws = new Date(s.windowStart).getTime(), we = new Date(s.windowEnd).getTime();
-  const left = (t) => { const m = Math.max(0, Math.round((t - now) / 60000)); return `${Math.floor(m / 60)}시간 ${m % 60}분`; };
-  $("countdown").textContent = now < ws ? `금식·복약 가능시간 시작까지 ${left(ws)}` : `지금 복약 가능시간이에요 (종료까지 ${left(we)})`;
+  renderHero();
 }
 
 // 알림: 상태가 바뀔 때마다 전부 지우고 다시 건다

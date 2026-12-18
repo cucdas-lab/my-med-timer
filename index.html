@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#1f6f5c">
+<meta name="theme-color" content="#0d1417">
 <title>My Med Timer</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -33,20 +33,31 @@
     <button id="timingNoticeClose" class="small">확인</button>
   </section>
 
-  <section class="card" id="nextCard">
-    <div class="label">다음 목표 복약시간 <span id="adjBadge" class="badge" hidden>직접 수정함</span></div>
-    <div id="target" class="big">-</div>
-    <div id="countdown" class="muted"></div>
-    <dl>
-      <dt>금식 시작</dt><dd id="fastStart">-</dd>
-      <dt>복약 가능시간</dt><dd id="window">-</dd>
-      <dt>기본 계산</dt><dd id="basis">-</dd>
-    </dl>
-    <div id="postFast" class="muted"></div>
+  <section class="card hero" id="nextCard">
+    <div class="hero-top">
+      <span class="label">다음 목표 복약시간 <span id="adjBadge" class="badge" hidden>직접 설정</span></span>
+      <span id="phasePill" class="pill">복약 예정</span>
+    </div>
+    <div id="heroBig" class="hero-big">-</div>
+    <div id="heroCaption" class="hero-caption"></div>
+    <div id="timeline" class="timeline" hidden></div>
+    <div id="timelineLegend" class="legend" hidden>
+      <span><i class="dot pre"></i>복약 전 금식</span><span><i class="dot now"></i>현재</span>
+      <span><i class="dot target"></i>목표 시간</span><span><i class="dot post"></i>복약 후 금식</span>
+    </div>
+    <button id="takeNow" class="primary">복약 완료</button>
+    <details class="facts">
+      <summary>일정 자세히</summary>
+      <dl>
+        <dt>목표 복약시간</dt><dd id="target">-</dd>
+        <dt>금식 시작</dt><dd id="fastStart">-</dd>
+        <dt>복약 가능시간</dt><dd id="window">-</dd>
+        <dt>기본 계산</dt><dd id="basis">-</dd>
+      </dl>
+    </details>
   </section>
 
-  <section class="card">
-    <button id="takeNow" class="primary">복약 완료</button>
+  <section class="panel">
     <details id="takeAtDetails">
       <summary>다른 시간 복약 완료</summary>
       <input type="datetime-local" id="takeAt">
@@ -54,7 +65,7 @@
     </details>
   </section>
 
-  <section class="card">
+  <section class="panel">
     <details id="adjustDetails">
       <summary>목표 복약시간 설정</summary>
       <input type="datetime-local" id="adjustAt">
@@ -63,7 +74,7 @@
     </details>
   </section>
 
-  <section class="card">
+  <section class="panel">
     <details id="alertSettings">
       <summary>알림 설정</summary>
       <div id="alertToggles" class="toggles"></div>
@@ -74,8 +85,8 @@
     </details>
   </section>
 
+  <div class="section-head"><h2>복약 기록</h2><span class="muted">최근 14일</span></div>
   <section class="card">
-    <h2>복약 기록</h2>
     <div id="doseChart" class="chart"></div>
     <ul id="history" class="list"></ul>
   </section>
