@@ -1,9 +1,9 @@
 import {
   recordDose, applyMissedCycles, adjustTarget, editDoseTime,
-  scheduleFor, upcomingAlerts, STATUS, deviationText, dismissTimingNotice, doseInputCheck, targetInputCheck, ALERT_KINDS,
+  scheduleFor, upcomingAlerts, STATUS, deviationText, dismissTimingNotice, doseInputCheck, targetInputCheck, ALERT_KINDS, widgetPayload,
 } from "./logic.js";
 import { loadState, saveState, loadAlertSettings, saveAlertSettings } from "./storage.js";
-import { isNative, nativeSetup, nativePermissionStatus, nativeRequestPermissions, nativeSchedule, nativeNotifyNow } from "./native.js";
+import { isNative, nativeSetup, nativePermissionStatus, nativeRequestPermissions, nativeSchedule, nativeNotifyNow, nativeUpdateWidget } from "./native.js";
 
 const $ = (id) => document.getElementById(id);
 const fmt = (v) => v ? new Date(v).toLocaleString("ko-KR", { month: "numeric", day: "numeric", weekday: "short", hour: "2-digit", minute: "2-digit" }) : "-";
@@ -135,6 +135,7 @@ function rescheduleAlerts() {
     : "예정된 알림이 없어요";
   if (isNative) {
     nativeSchedule(alerts).catch((e) => console.warn("알림 예약 실패", e));
+    nativeUpdateWidget(widgetPayload(state)).catch((e) => console.warn("위젯 갱신 실패", e));
     return;
   }
   alertTimers = alerts.map((a) => {

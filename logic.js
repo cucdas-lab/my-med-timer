@@ -377,3 +377,35 @@ export function targetInputCheck(state, time, { now = Date.now(), fmt = iso } = 
   if (t - ms(now) > FAR_TARGET_DAYS * 24 * HOUR) warnings.push(`${FAR_TARGET_DAYS}일 이상 뒤의 시간이에요. 날짜가 맞는지 확인해 주세요.`);
   return { errors, warnings };
 }
+
+// 홈 화면 위젯에 넘길 일정. 위젯은 현재시간에 맞는 주기를 골라 막대로 그린다.
+// cycles[0]은 현재 주기, 그 뒤는 복용 기록 없이 지나가면 이어질 주기(마지막 복용 +48시간 등).
+export function widgetPayload(state, lookaheadCycles = 2) {
+  const cycles = [];
+  let s = state;
+  for (let i = 0; i <= lookaheadCycles && s.finalTargetDoseTime; i++) {
+    const sch = scheduleFor(s);
+    cycles.push({
+      fastingStart: sch.fastingStart,
+      target: sch.finalTargetDoseTime,
+      windowStart: sch.windowStart,
+      windowEnd: sch.windowEnd,
+      intervalHours: s.nextCycleIntervalHours,
+      ifMissed: i > 0,
+    });
+    s = applyMissedCycles(s, ms(sch.windowEnd) + 1);
+  }
+  let lastDose = null;
+  if (state.lastActualDoseTime) {
+    const dose = state.doses.find((d) => d.time === state.lastActualDoseTime);
+    const cycle = dose && state.cycles.find((c) => c.doseId === dose.id && !c.voided);
+    const target = cycle?.targetTime ?? null;
+    lastDose = {
+      time: state.lastActualDoseTime,
+      target,
+      fastingStart: iso((target ? ms(target) : ms(state.lastActualDoseTime)) - RULES.fastBeforeHours * HOUR),
+      postFastEnd: iso(ms(state.lastActualDoseTime) + RULES.fastAfterHours * HOUR),
+    };
+  }
+  return { version: 1, cycles, lastDose, postFastHours: RULES.fastAfterHours };
+}

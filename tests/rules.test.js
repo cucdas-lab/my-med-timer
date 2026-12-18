@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   normalizeState, emptyState, recordDose, applyMissedCycles, adjustTarget, editDoseTime,
-  scheduleFor, upcomingAlerts, STATUS, deviationText, dismissTimingNotice, doseInputCheck, targetInputCheck, defaultAlertSettings,
+  scheduleFor, upcomingAlerts, STATUS, deviationText, dismissTimingNotice, doseInputCheck, targetInputCheck, defaultAlertSettings, widgetPayload,
 } from "../logic.js";
 import { loadState, saveState, loadAlertSettings, saveAlertSettings } from "../storage.js";
 
@@ -267,4 +267,16 @@ test("L2: 이전 버전에서 잘못 남은 미복용 표시는 불러올 때 �
   assert.equal(fixed.cycles.filter((c) => c.status === STATUS.SKIPPED && !c.voided).length, 0);
   const real = normalizeState(JSON.parse(JSON.stringify(s)));
   assert.equal(real.cycles.filter((c) => c.status === STATUS.SKIPPED && !c.voided).length, 1);
+});
+
+test("M: 위젯 데이터 - 현재 주기, 놓쳤을 때 이어질 주기, 마지막 복용", () => {
+  const w = widgetPayload(afterA());
+  assert.equal(w.cycles[0].fastingStart, kst("12-18T06:00"));
+  assert.equal(w.cycles[0].target, kst("12-18T08:00"));
+  assert.equal(w.cycles[0].windowEnd, kst("12-18T12:00"));
+  assert.equal(w.cycles[1].target, kst("12-19T08:00")); // 마지막 복용 +48시간
+  assert.equal(w.cycles[1].ifMissed, true);
+  assert.equal(w.lastDose.time, kst("12-17T08:00"));
+  assert.equal(w.lastDose.postFastEnd, kst("12-17T09:00"));
+  assert.equal(widgetPayload(emptyState()).cycles.length, 0);
 });
