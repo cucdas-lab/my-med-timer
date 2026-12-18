@@ -30,6 +30,34 @@ public class AppUpdatePlugin extends Plugin {
     private static final String RELEASE_URL = "https://github.com/cucdas-lab/my-med-timer/releases/download/%s/my-med-timer.apk";
     private static final Pattern TAG = Pattern.compile("^v\\d{1,3}\\.\\d{1,3}\\.\\d{1,6}$");
 
+    private static final String LATEST_URL = "https://github.com/cucdas-lab/my-med-timer/releases/latest";
+
+    /** 최신 릴리스 이름 (v1.0.x). GitHub API 대신 releases/latest의 리디렉션 주소를 읽는다 (사용량 제한 없음). */
+    @PluginMethod
+    public void latestTag(PluginCall call) {
+        new Thread(() -> {
+            HttpURLConnection con = null;
+            try {
+                con = (HttpURLConnection) new URL(LATEST_URL).openConnection();
+                con.setInstanceFollowRedirects(false);
+                con.setConnectTimeout(10000);
+                con.setReadTimeout(10000);
+                int code = con.getResponseCode();
+                String loc = con.getHeaderField("Location");
+                if (code < 300 || code >= 400 || loc == null) throw new Exception("HTTP " + code);
+                String tag = loc.substring(loc.lastIndexOf('/') + 1);
+                if (!TAG.matcher(tag).matches()) throw new Exception("알 수 없는 버전: " + tag);
+                JSObject ret = new JSObject();
+                ret.put("tag", tag);
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("최신 버전 확인 실패: " + e.getMessage());
+            } finally {
+                if (con != null) con.disconnect();
+            }
+        }).start();
+    }
+
     @PluginMethod
     public void canInstall(PluginCall call) {
         JSObject ret = new JSObject();

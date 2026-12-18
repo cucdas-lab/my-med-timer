@@ -77,3 +77,6 @@ export async function nativeOpenInstallSettings() {
 export async function nativeInstallUpdate(tag) {
   return Update.downloadAndInstall({ tag });
 }
+export async function nativeLatestTag() {
+  return (await Update.latestTag()).tag;
+}
