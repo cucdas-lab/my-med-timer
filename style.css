@@ -104,3 +104,6 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
 menu { display: flex; gap: 8px; justify-content: flex-end; padding: 0; }
 menu .primary { width: auto; font-size: 1rem; padding: 10px 16px; margin-top: 8px; }
 #version { cursor: pointer; }
+/* 앱: 상태 표시줄(시계, 알림)과 겹치지 않게 위아래 여백 */
+body.native header { padding-top: calc(max(env(safe-area-inset-top, 0px), 28px) + 12px); }
+body.native main { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 24px); }

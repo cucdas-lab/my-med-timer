@@ -138,7 +138,8 @@ function renderChart() {
   lo = Math.max(0, lo); hi = Math.min(1440, hi);
   const W = 340, H = 190, L = 40, R = 10, T = 10, B = 24;
   const x = (i) => L + (i + 0.5) * (W - L - R) / CHART_DAYS;
-  const y = (m) => T + (m - lo) / (hi - lo) * (H - T - B);
+  // 늦은 시각이 위로 가도록 (위에서 아래로 내림차순)
+  const y = (m) => T + (hi - m) / (hi - lo) * (H - T - B);
   const span = hi - lo;
   const step = span > 720 ? 180 : span > 360 ? 120 : span > 180 ? 60 : span > 90 ? 30 : 15;
   const hm = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
@@ -471,6 +472,8 @@ if (isNative) {
 } else {
   $("version").textContent = "웹";
 }
+
+if (isNative) document.body.classList.add("native");
 
 if (isNative) {
   // 처음 열면 알림 권한 안내를 보여준다
