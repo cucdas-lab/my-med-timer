@@ -103,21 +103,59 @@ export function recordDose(prev, time, now = Date.now()) {
     });
     return state;
   }
-  state.cycles.push({
-    id: newId(),
-    status: STATUS.TAKEN,
-    doseId: dose.id,
-    targetTime: sched.finalTargetDoseTime,
-    windowStart: sched.windowStart,
-    windowEnd: sched.windowEnd,
-    recordedAt: iso(now),
-  });
+  // 앱이 자동으로 "미복용"으로 처리한 주기 중, 이번 복용시간이 그 복약 가능시간 안이면 복용으로 바로잡는다.
+  // 이번 복용보다 뒤에 시작하는 자동 미복용 주기는 예전 기준으로 계산된 것이라 무효 처리한다 (이력은 남김).
+  const t = ms(dose.time);
+  let matched = null, firstVoided = null;
+  for (const c of autoSkipsSinceLastDose(state)) {
+    if (t >= ms(c.windowStart) && t <= ms(c.windowEnd)) matched = c;
+    else if (ms(c.windowStart) > t) {
+      c.voided = true; c.voidedReason = "dose_recorded_before_window"; c.voidedAt = iso(now);
+      firstVoided ??= c;
+    }
+  }
+  let target = sched.finalTargetDoseTime;
+  if (matched) {
+    matched.status = STATUS.TAKEN;
+    matched.doseId = dose.id;
+    matched.correctedFromSkipped = true;
+    matched.correctedAt = iso(now);
+    target = matched.targetTime;
+  } else {
+    if (firstVoided) target = firstVoided.targetTime;
+    const w = target ? { start: iso(ms(target) - RULES.windowBeforeHours * HOUR), end: iso(ms(target) + RULES.windowAfterHours * HOUR) } : { start: null, end: null };
+    state.cycles.push({
+      id: newId(),
+      status: STATUS.TAKEN,
+      doseId: dose.id,
+      targetTime: target,
+      windowStart: w.start,
+      windowEnd: w.end,
+      recordedAt: iso(now),
+    });
+  }
   state.lastActualDoseTime = dose.time;
   state.previousCycleStatus = STATUS.TAKEN;
   state.consecutiveSkips = 0;
   state.adjustedTargetDoseTime = null; // 새 주기는 새 기본값에서 시작
   recomputeTargets(state);
-  state.timingNotice = timingNoticeFor(state, dose.time, sched.finalTargetDoseTime, "recorded", now);
+  state.timingNotice = timingNoticeFor(state, dose.time, target, "recorded", now);
+  return state;
+}
+
+// 마지막 실제 복용 이후 앱이 자동으로 기록한 미복용 주기 (무효 처리된 것 제외)
+function autoSkipsSinceLastDose(state) {
+  const since = state.lastActualDoseTime ? ms(state.lastActualDoseTime) : -Infinity;
+  return state.cycles.filter((c) => c.status === STATUS.SKIPPED && !c.voided && c.windowStart && ms(c.targetTime) > since);
+}
+
+// 복약 가능시간 안에 실제 복용 기록이 있는 미복용 주기는 무효 처리한다 (이전 버전에서 생긴 잘못된 표시 정리)
+function voidSkipsCoveredByDoses(state) {
+  for (const c of state.cycles) {
+    if (c.status !== STATUS.SKIPPED || c.voided || !c.windowStart) continue;
+    const covered = state.doses.some((d) => ms(d.time) >= ms(c.windowStart) && ms(d.time) <= ms(c.windowEnd));
+    if (covered) { c.voided = true; c.voidedReason = "dose_in_window"; }
+  }
   return state;
 }
 
@@ -233,7 +271,7 @@ export function dismissTimingNotice(prev) {
 export function normalizeState(raw) {
   const base = emptyState();
   if (!raw || typeof raw !== "object") return base;
-  return { ...base, ...raw, schemaVersion: SCHEMA_VERSION };
+  return voidSkipsCoveredByDoses(clone({ ...base, ...raw, schemaVersion: SCHEMA_VERSION }));
 }
 
 // 알림 종류별 켜기/끄기와 금식 시작 미리 알림(분). 기본값은 모두 켜짐, 미리 알림 없음.
@@ -315,7 +353,8 @@ export function doseInputCheck(state, time, { now = Date.now(), editingDoseId = 
       warnings.push(`가장 최근 복용(${fmt(state.lastActualDoseTime)})보다 예전 시간이에요. 기록에만 추가되고 다음 일정은 바뀌지 않아요.`);
     } else {
       const s = scheduleFor(state);
-      if (s.windowStart && (t < ms(s.windowStart) || t > ms(s.windowEnd))) {
+      const inSkippedWindow = autoSkipsSinceLastDose(state).some((c) => t >= ms(c.windowStart) && t <= ms(c.windowEnd));
+      if (s.windowStart && !inSkippedWindow && (t < ms(s.windowStart) || t > ms(s.windowEnd))) {
         warnings.push(`복약 가능시간(${fmt(s.windowStart)} ~ ${fmt(s.windowEnd)}) 밖의 시간이에요. 다음 일정은 이 시간을 기준으로 다시 계산돼요.`);
       }
     }

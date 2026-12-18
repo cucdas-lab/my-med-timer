@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  emptyState, recordDose, applyMissedCycles, adjustTarget, editDoseTime,
+  normalizeState, emptyState, recordDose, applyMissedCycles, adjustTarget, editDoseTime,
   scheduleFor, upcomingAlerts, STATUS, deviationText, dismissTimingNotice, doseInputCheck, targetInputCheck, defaultAlertSettings,
 } from "../logic.js";
 import { loadState, saveState, loadAlertSettings, saveAlertSettings } from "../storage.js";
@@ -239,4 +239,32 @@ test("K: 앱이 꺼져 있어도 놓친 경우의 다음 주기(+48시간) 알�
   assert.equal(a.previousCycleStatus, STATUS.TAKEN);
   // 기본값(0)은 기존과 같음
   assert.equal(upcomingAlerts(a, kst("12-17T20:00")).some((x) => x.ifMissed), false);
+});
+
+test("L: 과거 기록 2개를 차례로 넣어도 중간 주기가 미복용으로 남지 않음", () => {
+  // 12/18 10:00에 앱 처음 사용: 12/16 08:00 입력 → (자동 점검) → 12/17 08:00 입력
+  let s = recordDose(emptyState(), kst("12-16T08:00"), kst("12-18T10:00"));
+  s = applyMissedCycles(s, kst("12-18T10:01"));
+  assert.equal(s.cycles.filter((c) => c.status === STATUS.SKIPPED).length, 1); // 12/17 주기 자동 미복용
+  s = recordDose(s, kst("12-17T08:00"), kst("12-18T10:02"));
+  const visible = s.cycles.filter((c) => !c.voided);
+  assert.equal(visible.length, 2);
+  assert.ok(visible.every((c) => c.status === STATUS.TAKEN));
+  assert.equal(s.lastActualDoseTime, kst("12-17T08:00"));
+  assert.equal(s.previousCycleStatus, STATUS.TAKEN);
+  assert.equal(s.finalTargetDoseTime, kst("12-18T08:00"));
+  assert.equal(s.timingNotice, null); // 목표시간(12/17 08:00)과 같아서 안내 없음
+  // 입력 경고: 자동 미복용 주기의 가능시간 안이면 "가능시간 밖" 경고 없음
+  let s2 = applyMissedCycles(recordDose(emptyState(), kst("12-16T08:00"), kst("12-18T10:00")), kst("12-18T10:01"));
+  assert.deepEqual(doseInputCheck(s2, kst("12-17T08:00"), { now: kst("12-18T10:02") }).warnings, []);
+});
+
+test("L2: 이전 버전에서 잘못 남은 미복용 표시는 불러올 때 정리 (진짜 미복용은 유지)", () => {
+  const s = applyMissedCycles(afterA(), kst("12-18T12:01")); // 12/18 진짜 미복용
+  const bad = recordDose(s, kst("12-18T09:00"), kst("12-18T13:00")); // (구버전이면 미복용이 남음)
+  bad.cycles.forEach((c) => { delete c.voided; if (c.correctedFromSkipped) { c.status = STATUS.SKIPPED; c.doseId = null; } });
+  const fixed = normalizeState(JSON.parse(JSON.stringify(bad)));
+  assert.equal(fixed.cycles.filter((c) => c.status === STATUS.SKIPPED && !c.voided).length, 0);
+  const real = normalizeState(JSON.parse(JSON.stringify(s)));
+  assert.equal(real.cycles.filter((c) => c.status === STATUS.SKIPPED && !c.voided).length, 1);
 });
