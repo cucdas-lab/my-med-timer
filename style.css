@@ -33,3 +33,17 @@ menu .primary { width: auto; font-size: 1rem; padding: 10px 14px; }
 .row select { font: inherit; padding: 6px; border-radius: 8px; }
 #alertNext { margin-top: 10px; }
 .version { font-size: .75rem; font-weight: 400; opacity: .8; margin-left: 4px; }
+.chart { margin: 4px 0 10px; }
+.chart svg { width: 100%; height: auto; display: block; }
+.chart .grid { stroke: #eef0ef; stroke-width: 1; }
+.chart .axis { fill: var(--muted); font-size: 10px; }
+.chart .target { stroke: #9aa5a9; stroke-width: 2; stroke-linecap: round; }
+.chart .taken-dot { fill: #13866a; stroke: #fff; stroke-width: 2; }
+.chart .skipped-dot { fill: #fff; stroke: #c4561c; stroke-width: 2; }
+.chart .hit { cursor: pointer; }
+.chart-legend { display: flex; gap: 14px; font-size: .8rem; color: #444; margin-bottom: 4px; }
+.chart-legend .lg { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; }
+.chart-legend .lg.taken { background: #13866a; }
+.chart-legend .lg.skipped { border: 2px solid #c4561c; width: 6px; height: 6px; }
+.chart-legend .lg.target { background: #9aa5a9; height: 2px; border-radius: 1px; vertical-align: 3px; }
+.chart-tip { font-size: .8rem; text-align: center; }

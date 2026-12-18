@@ -26,7 +26,7 @@ function afterC() {
   return adjustTarget(afterB(), kst("12-19T10:00"), kst("12-18T20:00"));
 }
 
-test("A: 12/17 08:00 복용 → 기본 목표 12/18 08:00", () => {
+test("A: 12/17 08:00 복약 → 기본 목표 12/18 08:00", () => {
   const s = afterA();
   assert.equal(s.lastActualDoseTime, kst("12-17T08:00"));
   assert.equal(s.defaultTargetDoseTime, kst("12-18T08:00"));
@@ -47,10 +47,10 @@ test("B: 12/18 복약 가능시간 종료 → 건너뜀, 기본 목표 12/19 08:
   const s = afterB();
   assert.equal(s.previousCycleStatus, STATUS.SKIPPED);
   assert.equal(s.nextCycleIntervalHours, 48);
-  // 마지막 실제 복용(12/17 08:00) + 48시간. 종료시간(12/18 12:00) + 48시간이 아님
+  // 마지막 실제 복약(12/17 08:00) + 48시간. 종료시간(12/18 12:00) + 48시간이 아님
   assert.equal(s.defaultTargetDoseTime, kst("12-19T08:00"));
   assert.equal(s.finalTargetDoseTime, kst("12-19T08:00"));
-  // 복용이 자동으로 기록되지 않음
+  // 복약이 자동으로 기록되지 않음
   assert.equal(s.doses.length, 1);
   assert.equal(s.lastActualDoseTime, kst("12-17T08:00"));
   // 건너뛴 이력은 남아 있음
@@ -79,7 +79,7 @@ test("C: 48시간 목표를 12/19 10:00으로 수정 → 금식 08:00, 가능시
   assert.equal(alerts.find((a) => a.key === "windowEnd").at, kst("12-19T14:00"));
 });
 
-test("D: 12/19 10:00 복용 → 다음 기본 목표 12/20 10:00", () => {
+test("D: 12/19 10:00 복약 → 다음 기본 목표 12/20 10:00", () => {
   const s = recordDose(afterC(), kst("12-19T10:00"), kst("12-19T10:00"));
   assert.equal(s.defaultTargetDoseTime, kst("12-20T10:00"));
   assert.equal(s.finalTargetDoseTime, kst("12-20T10:00"));
@@ -89,7 +89,7 @@ test("D: 12/19 10:00 복용 → 다음 기본 목표 12/20 10:00", () => {
   assert.deepEqual(s.cycles.map((c) => c.status), [STATUS.TAKEN, STATUS.SKIPPED, STATUS.TAKEN]);
 });
 
-test("E: 48시간 목표 상태에서 실제 복용시간 수정 → 일정과 알림 전체 재계산", () => {
+test("E: 48시간 목표 상태에서 실제 복약시간 수정 → 일정과 알림 전체 재계산", () => {
   const b = afterB();
   const doseId = b.doses[0].id;
   const s = editDoseTime(b, doseId, kst("12-17T09:00"), kst("12-18T20:00"));
@@ -126,7 +126,7 @@ test("F: 앱을 다시 열어도 24/48시간 상태와 수정시간이 유지", 
   assert.equal(loadState(storage).nextCycleIntervalHours, 24);
 });
 
-test("안전: 건너뛴 뒤 연속으로 놓쳐도 자동 복용 기록이나 보충 복용 일정이 생기지 않음", () => {
+test("안전: 건너뛴 뒤 연속으로 놓쳐도 자동 복약 기록이나 보충 복약 일정이 생기지 않음", () => {
   const s = applyMissedCycles(afterA(), kst("12-19T12:01"));
   assert.equal(s.doses.length, 1);
   assert.equal(s.consecutiveSkips, 2);
@@ -141,7 +141,7 @@ test("호환: 빈 저장소나 깨진 데이터도 빈 상태로 시작", () => 
   assert.equal(loadState(storage).doses.length, 0);
 });
 
-test("G: 목표 12/18 08:00보다 40분 늦게 복용 → 복용 후 금식과 다음 금식 시작이 실제 시간 기준으로 바뀌고 안내 생성", () => {
+test("G: 목표 12/18 08:00보다 40분 늦게 복약 → 복약 후 금식과 다음 금식 시작이 실제 시간 기준으로 바뀌고 안내 생성", () => {
   const s = recordDose(afterA(), kst("12-18T08:40"), kst("12-18T08:41"));
   const n = s.timingNotice;
   assert.equal(n.kind, "recorded");
@@ -150,21 +150,21 @@ test("G: 목표 12/18 08:00보다 40분 늦게 복용 → 복용 후 금식과 �
   assert.equal(n.postDoseFastingEnd, kst("12-18T09:40"));
   assert.equal(n.nextTargetDoseTime, kst("12-19T08:40"));
   assert.equal(n.nextFastingStart, kst("12-19T06:40"));
-  assert.equal(deviationText(n.deviationMinutes), "목표보다 40분 늦게 복용했어요");
+  assert.equal(deviationText(n.deviationMinutes), "목표보다 40분 늦게 복약했어요");
   const post = upcomingAlerts(s, kst("12-18T08:41")).find((a) => a.key === "postFastEnd");
   assert.equal(post.at, kst("12-18T09:40"));
   assert.equal(dismissTimingNotice(s).timingNotice, null);
 });
 
-test("G2: 일찍 복용 / 정확히 목표시간 복용 / 첫 복용", () => {
+test("G2: 일찍 복약 / 정확히 목표시간 복약 / 첫 복약", () => {
   const early = recordDose(afterA(), kst("12-18T06:30"), kst("12-18T06:31"));
   assert.equal(early.timingNotice.deviationMinutes, -90);
-  assert.equal(deviationText(-90), "목표보다 1시간 30분 일찍 복용했어요");
+  assert.equal(deviationText(-90), "목표보다 1시간 30분 일찍 복약했어요");
   assert.equal(recordDose(afterA(), kst("12-18T08:00"), kst("12-18T08:01")).timingNotice, null);
   assert.equal(afterA().timingNotice, null);
 });
 
-test("G3: 실제 복용시간 수정 → 수정된 시간 기준 금식 안내", () => {
+test("G3: 실제 복약시간 수정 → 수정된 시간 기준 금식 안내", () => {
   const s1 = recordDose(afterA(), kst("12-18T08:00"), kst("12-18T08:01"));
   const dose = s1.doses.at(-1);
   const s2 = editDoseTime(s1, dose.id, kst("12-18T09:15"), kst("12-18T10:00"));
@@ -175,7 +175,7 @@ test("G3: 실제 복용시간 수정 → 수정된 시간 기준 금식 안내",
   assert.equal(n.nextFastingStart, kst("12-19T07:15"));
 });
 
-test("H: 최근 기록 뒤에 예전 기록을 넣어도 가장 최근 복용 기준 유지", () => {
+test("H: 최근 기록 뒤에 예전 기록을 넣어도 가장 최근 복약 기준 유지", () => {
   const a = afterA(); // 12/17 08:00
   const s = recordDose(a, kst("12-16T08:00"), kst("12-18T08:30"));
   assert.equal(s.lastActualDoseTime, kst("12-17T08:00"));
@@ -184,22 +184,22 @@ test("H: 최근 기록 뒤에 예전 기록을 넣어도 가장 최근 복용 �
   assert.equal(s.timingNotice, null);
   assert.equal(s.doses.length, 2);
   assert.equal(s.cycles.at(-1).backfilled, true);
-  // 이후 정상 복용은 그대로 동작
+  // 이후 정상 복약은 그대로 동작
   const t = recordDose(s, kst("12-18T08:10"), kst("12-18T08:31"));
   assert.equal(t.finalTargetDoseTime, kst("12-19T08:10"));
 });
 
 test("I: 이상한 입력 경고", () => {
-  const a = afterA(); // 12/17 08:00 복용, 목표 12/18 08:00 (가능 06:00~12:00)
+  const a = afterA(); // 12/17 08:00 복약, 목표 12/18 08:00 (가능 06:00~12:00)
   const now = kst("12-18T09:00");
   const ok = doseInputCheck(a, kst("12-18T08:30"), { now });
   assert.deepEqual(ok, { errors: [], warnings: [] });
   assert.equal(doseInputCheck(a, kst("12-18T10:00"), { now }).errors.length, 1); // 미래
-  assert.match(doseInputCheck(a, kst("12-17T10:00"), { now }).warnings.join(), /같은 복용을 두 번/);
+  assert.match(doseInputCheck(a, kst("12-17T10:00"), { now }).warnings.join(), /같은 복약을 두 번/);
   assert.match(doseInputCheck(a, kst("12-16T08:00"), { now }).warnings.join(), /예전 시간이에요/);
   assert.match(doseInputCheck(a, kst("12-18T05:00"), { now }).warnings.join(), /복약 가능시간/);
   assert.match(doseInputCheck(a, kst("11-01T08:00"), { now }).warnings.join(), /30일 이상/);
-  // 복용시간 수정: 자기 자신과는 비교하지 않음
+  // 복약시간 수정: 자기 자신과는 비교하지 않음
   assert.deepEqual(doseInputCheck(a, kst("12-17T08:30"), { now, editingDoseId: a.doses[0].id }), { errors: [], warnings: [] });
   // 목표시간
   assert.deepEqual(targetInputCheck(a, kst("12-18T10:00"), { now }), { errors: [], warnings: [] });
@@ -229,7 +229,7 @@ test("J: 알림 종류 선택과 금식 시작 미리 알림", () => {
 });
 
 test("K: 앱이 꺼져 있어도 놓친 경우의 다음 주기(+48시간) 알림을 미리 예약", () => {
-  const a = afterA(); // 12/17 08:00 복용 → 목표 12/18 08:00
+  const a = afterA(); // 12/17 08:00 복약 → 목표 12/18 08:00
   const all = upcomingAlerts(a, kst("12-17T20:00"), defaultAlertSettings(), 1);
   const later = all.filter((x) => x.ifMissed);
   assert.equal(later.find((x) => x.key === "fastStart+").at, kst("12-19T06:00"));
@@ -241,11 +241,11 @@ test("K: 앱이 꺼져 있어도 놓친 경우의 다음 주기(+48시간) 알�
   assert.equal(upcomingAlerts(a, kst("12-17T20:00")).some((x) => x.ifMissed), false);
 });
 
-test("L: 과거 기록 2개를 차례로 넣어도 중간 주기가 미복용으로 남지 않음", () => {
+test("L: 과거 기록 2개를 차례로 넣어도 중간 주기가 미복약으로 남지 않음", () => {
   // 12/18 10:00에 앱 처음 사용: 12/16 08:00 입력 → (자동 점검) → 12/17 08:00 입력
   let s = recordDose(emptyState(), kst("12-16T08:00"), kst("12-18T10:00"));
   s = applyMissedCycles(s, kst("12-18T10:01"));
-  assert.equal(s.cycles.filter((c) => c.status === STATUS.SKIPPED).length, 1); // 12/17 주기 자동 미복용
+  assert.equal(s.cycles.filter((c) => c.status === STATUS.SKIPPED).length, 1); // 12/17 주기 자동 미복약
   s = recordDose(s, kst("12-17T08:00"), kst("12-18T10:02"));
   const visible = s.cycles.filter((c) => !c.voided);
   assert.equal(visible.length, 2);
@@ -254,14 +254,14 @@ test("L: 과거 기록 2개를 차례로 넣어도 중간 주기가 미복용으
   assert.equal(s.previousCycleStatus, STATUS.TAKEN);
   assert.equal(s.finalTargetDoseTime, kst("12-18T08:00"));
   assert.equal(s.timingNotice, null); // 목표시간(12/17 08:00)과 같아서 안내 없음
-  // 입력 경고: 자동 미복용 주기의 가능시간 안이면 "가능시간 밖" 경고 없음
+  // 입력 경고: 자동 미복약 주기의 가능시간 안이면 "가능시간 밖" 경고 없음
   let s2 = applyMissedCycles(recordDose(emptyState(), kst("12-16T08:00"), kst("12-18T10:00")), kst("12-18T10:01"));
   assert.deepEqual(doseInputCheck(s2, kst("12-17T08:00"), { now: kst("12-18T10:02") }).warnings, []);
 });
 
-test("L2: 이전 버전에서 잘못 남은 미복용 표시는 불러올 때 정리 (진짜 미복용은 유지)", () => {
-  const s = applyMissedCycles(afterA(), kst("12-18T12:01")); // 12/18 진짜 미복용
-  const bad = recordDose(s, kst("12-18T09:00"), kst("12-18T13:00")); // (구버전이면 미복용이 남음)
+test("L2: 이전 버전에서 잘못 남은 미복약 표시는 불러올 때 정리 (진짜 미복약은 유지)", () => {
+  const s = applyMissedCycles(afterA(), kst("12-18T12:01")); // 12/18 진짜 미복약
+  const bad = recordDose(s, kst("12-18T09:00"), kst("12-18T13:00")); // (구버전이면 미복약이 남음)
   bad.cycles.forEach((c) => { delete c.voided; if (c.correctedFromSkipped) { c.status = STATUS.SKIPPED; c.doseId = null; } });
   const fixed = normalizeState(JSON.parse(JSON.stringify(bad)));
   assert.equal(fixed.cycles.filter((c) => c.status === STATUS.SKIPPED && !c.voided).length, 0);
@@ -269,12 +269,12 @@ test("L2: 이전 버전에서 잘못 남은 미복용 표시는 불러올 때 �
   assert.equal(real.cycles.filter((c) => c.status === STATUS.SKIPPED && !c.voided).length, 1);
 });
 
-test("M: 위젯 데이터 - 현재 주기, 놓쳤을 때 이어질 주기, 마지막 복용", () => {
+test("M: 위젯 데이터 - 현재 주기, 놓쳤을 때 이어질 주기, 마지막 복약", () => {
   const w = widgetPayload(afterA());
   assert.equal(w.cycles[0].fastingStart, kst("12-18T06:00"));
   assert.equal(w.cycles[0].target, kst("12-18T08:00"));
   assert.equal(w.cycles[0].windowEnd, kst("12-18T12:00"));
-  assert.equal(w.cycles[1].target, kst("12-19T08:00")); // 마지막 복용 +48시간
+  assert.equal(w.cycles[1].target, kst("12-19T08:00")); // 마지막 복약 +48시간
   assert.equal(w.cycles[1].ifMissed, true);
   assert.equal(w.lastDose.time, kst("12-17T08:00"));
   assert.equal(w.lastDose.postFastEnd, kst("12-17T09:00"));
@@ -288,4 +288,15 @@ test("N: 업데이트 버전 비교", () => {
   assert.equal(isNewerVersion("v1.1.0", "1.0.99"), true);
   assert.equal(isNewerVersion("latest", "1.0.9"), false);
   assert.equal(isNewerVersion(undefined, "1.0.9"), false);
+});
+
+test("O: 과거 기록을 몰아서 넣으면 빠진 날은 미복약, 그 다음 목표는 48시간 규칙", () => {
+  let s = recordDose(emptyState(), kst("12-13T11:00"), kst("12-18T10:00"));
+  s = recordDose(s, kst("12-15T11:36"), kst("12-18T10:01")); // 12/14 빠짐
+  const vis = s.cycles.filter((c) => !c.voided);
+  assert.equal(vis.filter((c) => c.status === STATUS.SKIPPED).length, 1);
+  assert.equal(vis.find((c) => c.status === STATUS.SKIPPED).targetTime, kst("12-14T11:00"));
+  const taken = vis.find((c) => c.doseId === s.doses[1].id);
+  assert.equal(taken.targetTime, kst("12-15T11:00")); // 마지막 복약 +48시간
+  assert.equal(s.finalTargetDoseTime, kst("12-16T11:36"));
 });

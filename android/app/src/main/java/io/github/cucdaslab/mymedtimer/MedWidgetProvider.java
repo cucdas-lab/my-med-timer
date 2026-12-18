@@ -25,7 +25,7 @@ import org.json.JSONObject;
 
 /**
  * 홈 화면 위젯: 복약 전 금식 + 목표 복약시간 + 복약 후 금식을 막대로 보여주고, 현재시간 선이 움직인다.
- * 복용 기록은 위젯에서 하지 않는다 (누르면 앱이 열림).
+ * 복약 기록은 위젯에서 하지 않는다 (누르면 앱이 열림).
  */
 public class MedWidgetProvider extends AppWidgetProvider {
 
@@ -40,7 +40,7 @@ public class MedWidgetProvider extends AppWidgetProvider {
     static final int C_PRE = 0xFF5FBF94;   // 복약 전 금식 (초록)
     static final int C_POST = 0xFF6F9DE3;  // 복약 후 금식 (파랑)
     static final int C_POST_PLANNED = 0xFF4A6A9A;
-    static final int C_TARGET = 0xFFF6C26B; // 목표/복용 (노랑)
+    static final int C_TARGET = 0xFFF6C26B; // 목표/복약 (노랑)
     static final int C_NOW = 0xFFF08A6B;    // 지금 (주황)
     static final int C_TEXT = 0xFFFFFFFF;
     static final int C_MUTED = 0xFF9AA5A9;
@@ -116,10 +116,10 @@ public class MedWidgetProvider extends AppWidgetProvider {
         String big = "";        // 큰 숫자 (남은 시간)
         String caption = "";    // 큰 숫자 설명
         String day = "";        // 오른쪽 날짜
-        String markText = "";   // 오른쪽 노란 글자 (08:00 복용)
+        String markText = "";   // 오른쪽 노란 글자 (08:00 복약)
         long rangeStart, rangeEnd;
         long preStart, mark, postEnd;
-        boolean taken;          // true: 마지막 복용 기준, false: 다음 목표 기준
+        boolean taken;          // true: 마지막 복약 기준, false: 다음 목표 기준
         boolean hasBar = false;
     }
 
@@ -179,17 +179,17 @@ public class MedWidgetProvider extends AppWidgetProvider {
                 }
             }
             if (last != null && t(last, "postFastEnd") > now) {
-                // 복용 직후: 마지막 복용 기준
+                // 복약 직후: 마지막 복약 기준
                 v.taken = true;
                 v.preStart = t(last, "fastingStart");
                 v.mark = t(last, "time");
                 v.postEnd = t(last, "postFastEnd");
-                v.title = "복용 완료";
-                v.phase = "복약 후 금식 · " + range(v.mark, v.postEnd);
+                v.title = "복약 완료";
+                v.phase = ""; // 복약 후 금식 시간은 아래 파란 글자에만 표시
                 v.big = left(v.postEnd - now);
-                v.caption = "복용 후 금식 남은 시간";
+                v.caption = "복약 후 금식 남은 시간";
                 v.day = dayOnly(v.mark);
-                v.markText = hm(v.mark) + " 복용함";
+                v.markText = hm(v.mark) + " 복약함";
             } else if (cur != null) {
                 v.taken = false;
                 v.preStart = t(cur, "fastingStart");
@@ -198,10 +198,10 @@ public class MedWidgetProvider extends AppWidgetProvider {
                 long windowEnd = t(cur, "windowEnd");
                 v.title = "다음 복약";
                 v.day = dayOnly(v.mark);
-                v.markText = hm(v.mark) + " 복용";
+                v.markText = hm(v.mark) + " 복약";
                 if (cur.optBoolean("ifMissed", false) && now < v.preStart) {
-                    v.title = "지난 복약 미복용";
-                    v.phase = "다음 복용은 처방 지침 확인";
+                    v.title = "지난 복약 미복약";
+                    v.phase = "다음 복약은 처방 지침 확인";
                     v.phaseWarn = true;
                     v.big = left(v.preStart - now);
                     v.caption = "다음 금식 시작까지";
@@ -210,7 +210,7 @@ public class MedWidgetProvider extends AppWidgetProvider {
                     v.big = left(v.preStart - now);
                     v.caption = "금식 시작까지 남은 시간";
                 } else if (now < v.mark) {
-                    v.phase = "금식 중 · " + hm(v.mark) + " 복용";
+                    v.phase = "금식 중 · " + hm(v.mark) + " 복약";
                     v.big = left(v.mark - now);
                     v.caption = "복약까지 남은 시간";
                 } else {
@@ -222,7 +222,7 @@ public class MedWidgetProvider extends AppWidgetProvider {
             } else {
                 v.title = "My Med Timer";
                 v.big = "—";
-                v.caption = "앱에서 복용을 기록해 주세요";
+                v.caption = "앱에서 복약을 기록해 주세요";
                 return v;
             }
             v.hasBar = v.preStart > 0 && v.mark > 0;
@@ -268,7 +268,7 @@ public class MedWidgetProvider extends AppWidgetProvider {
         c.drawRect(X.apply(v.mark), barTop, X.apply(v.postEnd), barBot, p);
         c.restore();
 
-        // 목표(복용) 선과 지금 선
+        // 목표(복약) 선과 지금 선
         float mx = X.apply(v.mark);
         float nx = X.apply(now);
         p.setColor(C_TARGET);
@@ -276,13 +276,13 @@ public class MedWidgetProvider extends AppWidgetProvider {
         p.setColor(C_NOW);
         c.drawRoundRect(new RectF(nx - dp(ctx, 1.5f), dp(ctx, 2), nx + dp(ctx, 1.5f), dp(ctx, 22)), dp(ctx, 1), dp(ctx, 1), p);
 
-        // 아래 글자: 지금, 목표(복용)
+        // 아래 글자: 지금, 목표(복약)
         Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
         tp.setTextSize(dp(ctx, 12));
         tp.setTextAlign(Paint.Align.CENTER);
         float ty = dp(ctx, 36);
         String nowLabel = (now < v.rangeStart ? "◀ " : "") + "지금 " + hm(now) + (now > v.rangeEnd ? " ▶" : "");
-        String markLabel = hm(v.mark) + (v.taken ? " 복용함" : " 복용");
+        String markLabel = hm(v.mark) + (v.taken ? " 복약함" : " 복약");
         float nxT = clampText(tp, nowLabel, nx, widthPx);
         float mxT = clampText(tp, markLabel, mx, widthPx);
         // 두 글자가 겹치면 서로 밀어낸다

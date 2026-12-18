@@ -23,7 +23,7 @@ function commit(next) {
   state = next;
   saveState(state);
   const nowSkips = state.cycles.filter((c) => c.status === STATUS.SKIPPED).length;
-  if (nowSkips > hadSkips) notify("복약 가능시간 종료", "이번 주기는 미복용으로 기록됐어요. 다음 복용은 처방 지침을 확인하세요.");
+  if (nowSkips > hadSkips) notify("복약 가능시간 종료", "이번 주기는 미복약으로 기록됐어요. 다음 복약은 처방 지침을 확인하세요.");
   if (state.timingNotice && state.timingNotice.createdAt !== prevNotice) {
     const t = timingNoticeText(state.timingNotice);
     notify("금식시간이 바뀌었어요", t.join("\n"));
@@ -32,13 +32,13 @@ function commit(next) {
   rescheduleAlerts();
 }
 
-// 목표와 다른 시간 복용 → 실제 복용시간 기준으로 바뀐 금식시간 안내 문구
+// 목표와 다른 시간 복약 → 실제 복약시간 기준으로 바뀐 금식시간 안내 문구
 function timingNoticeText(n) {
   const s = scheduleFor(state);
   const lines = [n.kind === "edited"
-    ? `복용시간을 ${fmt(n.doseTime)}로 수정했어요. ${deviationText(n.deviationMinutes)}.`
+    ? `복약시간을 ${fmt(n.doseTime)}로 수정했어요. ${deviationText(n.deviationMinutes)}.`
     : `${deviationText(n.deviationMinutes)}.`];
-  if (new Date(n.postDoseFastingEnd) > new Date()) lines.push(`복용 후 금식: ${fmtTime(n.postDoseFastingEnd)}까지`);
+  if (new Date(n.postDoseFastingEnd) > new Date()) lines.push(`복약 후 금식: ${fmtTime(n.postDoseFastingEnd)}까지`);
   if (s.fastingStart) lines.push(`다음 금식 시작: ${fmt(s.fastingStart)} (다음 목표 ${fmt(s.finalTargetDoseTime)})`);
   return lines;
 }
@@ -56,11 +56,11 @@ function render() {
   $("fastStart").textContent = fmt(s.fastingStart);
   $("window").textContent = s.windowStart ? `${fmt(s.windowStart)} ~ ${fmtTime(s.windowEnd)}` : "-";
   $("basis").textContent = state.lastActualDoseTime
-    ? `마지막 복용 ${fmt(state.lastActualDoseTime)} + ${state.nextCycleIntervalHours}시간` +
+    ? `마지막 복약 ${fmt(state.lastActualDoseTime)} + ${state.nextCycleIntervalHours}시간` +
       (s.isAdjusted ? ` (기본값 ${fmt(state.defaultTargetDoseTime)})` : "")
-    : "첫 복용을 기록하거나 목표시간을 정해주세요";
+    : "첫 복약을 기록하거나 목표시간을 정해주세요";
   const pf = s.postDoseFastingEnd;
-  $("postFast").textContent = pf && new Date(pf) > new Date() ? `복용 후 금식: ${fmtTime(pf)}까지` : "";
+  $("postFast").textContent = pf && new Date(pf) > new Date() ? `복약 후 금식: ${fmtTime(pf)}까지` : "";
   $("skipNotice").hidden = state.previousCycleStatus !== STATUS.SKIPPED;
   $("timingNotice").hidden = !state.timingNotice;
   if (state.timingNotice) {
@@ -77,27 +77,75 @@ function render() {
     const li = document.createElement("li");
     const dose = c.doseId && doseById[c.doseId];
     if (c.status === STATUS.TAKEN && dose) {
-      li.innerHTML = `<span><span class="taken">복용</span> ${fmt(dose.time)}${dose.editedFrom ? " (수정됨)" : ""}</span>`;
+      li.innerHTML = `<span><span class="taken">복약</span> ${fmt(dose.time)}${dose.editedFrom ? " (수정됨)" : ""}</span>`;
       const b = document.createElement("button");
       b.className = "small"; b.textContent = "시간 수정";
       b.onclick = () => openEdit(dose);
       li.append(b);
     } else {
-      li.innerHTML = `<span><span class="skipped">미복용·건너뜀</span> 목표 ${fmt(c.targetTime)}</span>`;
+      li.innerHTML = `<span><span class="skipped">미복약·건너뜀</span> 목표 ${fmt(c.targetTime)}</span>`;
     }
     $("history").append(li);
   });
   if (!state.cycles.length) $("history").innerHTML = '<li class="muted">아직 기록이 없어요</li>';
 
-  $("adjHistory").innerHTML = "";
-  const reasons = { user_adjusted: "직접 수정", reset_to_default: "기본값으로", cleared_by_dose_time_edit: "복용시간 수정으로 해제" };
-  [...state.targetAdjustmentHistory].reverse().forEach((h) => {
-    const li = document.createElement("li");
-    li.textContent = `${fmt(h.changedAt)} · ${reasons[h.reason] ?? h.reason}: ${fmt(h.from)} → ${fmt(h.to ?? h.defaultTargetDoseTime)}`;
-    $("adjHistory").append(li);
-  });
-  if (!state.targetAdjustmentHistory.length) $("adjHistory").innerHTML = '<li class="muted">변경 이력이 없어요</li>';
+  renderChart();
   renderCountdown();
+}
+
+// 복약 기록 그래프: 최근 14일, 날마다 몇 시에 복약했는지 (점), 목표 시각 (회색 짧은 선), 미복약 (빈 원)
+const CHART_DAYS = 14;
+function renderChart() {
+  const el = $("doseChart");
+  const dayKey = (d) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+  const minutes = (d) => d.getHours() * 60 + d.getMinutes();
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const days = [...Array(CHART_DAYS)].map((_, i) => new Date(today.getTime() - (CHART_DAYS - 1 - i) * 86400e3));
+  const index = Object.fromEntries(days.map((d, i) => [dayKey(d), i]));
+  const doseById = Object.fromEntries(state.doses.map((d) => [d.id, d]));
+  const pts = [];
+  for (const c of state.cycles) {
+    if (c.voided) continue;
+    const dose = c.doseId && doseById[c.doseId];
+    const t = new Date(dose ? dose.time : c.targetTime);
+    if (!c.targetTime && !dose) continue;
+    const i = index[dayKey(t)];
+    if (i === undefined) continue;
+    const target = c.targetTime ? new Date(c.targetTime) : null;
+    pts.push({ i, kind: dose ? "taken" : "skipped", m: minutes(t), t, target, ti: target ? index[dayKey(target)] : undefined });
+  }
+  if (!pts.length) { el.innerHTML = ""; el.hidden = true; return; }
+  el.hidden = false;
+  const all = pts.flatMap((p) => [p.m, ...(p.target && p.ti === p.i ? [minutes(p.target)] : [])]);
+  let lo = Math.floor((Math.min(...all) - 60) / 60) * 60, hi = Math.ceil((Math.max(...all) + 60) / 60) * 60;
+  if (hi - lo < 240) { const mid = (hi + lo) / 2; lo = Math.max(0, mid - 120); hi = Math.min(1440, mid + 120); }
+  lo = Math.max(0, lo); hi = Math.min(1440, hi);
+  const W = 340, H = 170, L = 40, R = 8, T = 10, B = 24;
+  const x = (i) => L + (i + 0.5) * (W - L - R) / CHART_DAYS;
+  const y = (m) => T + (m - lo) / (hi - lo) * (H - T - B);
+  const step = hi - lo > 480 ? 180 : hi - lo > 240 ? 120 : 60;
+  let svg = "";
+  for (let m = Math.ceil(lo / step) * step; m <= hi; m += step) {
+    svg += `<line x1="${L}" x2="${W - R}" y1="${y(m)}" y2="${y(m)}" class="grid"/>`;
+    svg += `<text x="${L - 6}" y="${y(m) + 4}" class="axis" text-anchor="end">${String(Math.floor(m / 60)).padStart(2, "0")}:00</text>`;
+  }
+  days.forEach((d, i) => {
+    if (i % 2 === (CHART_DAYS - 1) % 2) svg += `<text x="${x(i)}" y="${H - 6}" class="axis" text-anchor="middle">${i === CHART_DAYS - 1 ? "오늘" : d.getDate()}</text>`;
+  });
+  const hhmm = (d) => d.toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false });
+  for (const p of pts) {
+    if (p.target && p.ti === p.i) {
+      svg += `<line x1="${x(p.i) - 7}" x2="${x(p.i) + 7}" y1="${y(minutes(p.target))}" y2="${y(minutes(p.target))}" class="target"/>`;
+    }
+    const tip = `${p.t.getMonth() + 1}/${p.t.getDate()} ${p.kind === "taken" ? `${hhmm(p.t)} 복약` : "미복약"}${p.target ? ` (목표 ${hhmm(p.target)})` : ""}`;
+    svg += p.kind === "taken"
+      ? `<g class="hit"><circle cx="${x(p.i)}" cy="${y(p.m)}" r="12" fill="transparent"/><circle cx="${x(p.i)}" cy="${y(p.m)}" r="5" class="taken-dot"/><title>${tip}</title></g>`
+      : `<g class="hit"><circle cx="${x(p.i)}" cy="${y(p.m)}" r="12" fill="transparent"/><circle cx="${x(p.i)}" cy="${y(p.m)}" r="5" class="skipped-dot"/><title>${tip}</title></g>`;
+  }
+  el.innerHTML = `<div class="chart-legend"><span><i class="lg taken"></i>복약</span><span><i class="lg target"></i>목표</span><span><i class="lg skipped"></i>미복약</span></div>` +
+    `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="최근 ${CHART_DAYS}일 복약 시각">${svg}</svg>` +
+    `<div id="chartTip" class="muted chart-tip">점을 누르면 시각이 보여요</div>`;
+  el.querySelectorAll(".hit").forEach((g) => { g.onclick = () => { $("chartTip").textContent = g.querySelector("title").textContent; }; });
 }
 
 function renderCountdown() {
@@ -206,22 +254,27 @@ function openEdit(dose) {
 $("takeNow").onclick = () => {
   const v = new Date().toISOString();
   const { errors, warnings } = doseInputCheck(state, v, { fmt });
-  const msg = `${fmt(v)}에 복용한 것으로 기록할까요?` + (warnings.length ? "\n\n⚠️ " + warnings.join("\n\n⚠️ ") : "");
+  const msg = `${fmt(v)}에 복약한 것으로 기록할까요?` + (warnings.length ? "\n\n⚠️ " + warnings.join("\n\n⚠️ ") : "");
   if (!errors.length && confirm(msg)) commit(recordDose(state, v));
 };
 $("takeAtBtn").onclick = () => {
   const v = fromInput($("takeAt").value);
-  if (!v) return alert("복용한 날짜와 시간을 입력해 주세요.");
+  if (!v) return alert("복약한 날짜와 시간을 입력해 주세요.");
   if (!confirmInput(doseInputCheck(state, v, { fmt }))) return;
   commit(recordDose(state, v));
+  $("takeAtDetails").open = false;
 };
 $("adjustBtn").onclick = () => {
   const v = fromInput($("adjustAt").value);
   if (!v) return alert("목표 날짜와 시간을 입력해 주세요.");
   if (!confirmInput(targetInputCheck(state, v, { fmt }))) return;
   commit(adjustTarget(state, v));
+  $("adjustDetails").open = false;
 };
-$("resetAdjustBtn").onclick = () => { if (state.adjustedTargetDoseTime) commit(adjustTarget(state, null)); };
+$("resetAdjustBtn").onclick = () => {
+  if (state.adjustedTargetDoseTime) commit(adjustTarget(state, null));
+  $("adjustDetails").open = false;
+};
 // 알림 설정: 종류별 켜기/끄기, 금식 시작 미리 알림
 function renderAlertSettings() {
   $("alertToggles").innerHTML = "";

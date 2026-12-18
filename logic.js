@@ -1,18 +1,18 @@
 // My Med Timer: 복약 주기 계산 규칙 (화면, 저장소와 분리된 순수 함수)
 //
 // 시간은 모두 ISO 문자열(UTC)로 저장한다.
-// 이 규칙은 사용자가 정한 일정 관리 규칙이며, 의학적 복용 지침이 아니다.
+// 이 규칙은 사용자가 정한 일정 관리 규칙이며, 의학적 복약 지침이 아니다.
 
 export const HOUR = 60 * 60 * 1000;
 const MIN = 60 * 1000;
 
 export const RULES = {
-  normalIntervalHours: 24, // 정상 복용 후 다음 목표
-  skipIntervalHours: 48, // 건너뛴 후 다음 목표 (마지막 실제 복용 기준)
+  normalIntervalHours: 24, // 정상 복약 후 다음 목표
+  skipIntervalHours: 48, // 건너뛴 후 다음 목표 (마지막 실제 복약 기준)
   windowBeforeHours: 2, // 복약 가능시간 시작: 목표 -2시간
   windowAfterHours: 4, // 복약 가능시간 종료: 목표 +4시간
-  fastBeforeHours: 2, // 복용 전 금식: 목표 -2시간부터
-  fastAfterHours: 1, // 복용 후 금식: 실제 복용 +1시간까지
+  fastBeforeHours: 2, // 복약 전 금식: 목표 -2시간부터
+  fastAfterHours: 1, // 복약 후 금식: 실제 복약 +1시간까지
 };
 
 export const STATUS = { TAKEN: "taken", SKIPPED: "skipped" };
@@ -37,7 +37,7 @@ export function emptyState() {
     adjustedTargetDoseTime: null,
     finalTargetDoseTime: null,
     targetAdjustmentHistory: [],
-    timingNotice: null, // 목표와 다른 시간에 복용했을 때 바뀐 금식시간 안내
+    timingNotice: null, // 목표와 다른 시간에 복약했을 때 바뀐 금식시간 안내
   };
 }
 
@@ -83,13 +83,15 @@ export function scheduleFor(state) {
 
 const clone = (s) => JSON.parse(JSON.stringify(s));
 
-// 1. 정상 복용 기록. 사용자가 직접 기록할 때만 호출한다 (자동 완료 없음).
+// 1. 정상 복약 기록. 사용자가 직접 기록할 때만 호출한다 (자동 완료 없음).
 export function recordDose(prev, time, now = Date.now()) {
-  const state = clone(prev);
+  // 복약시간 전에 이미 끝난 주기는 먼저 미복약으로 정리한다 (과거 기록을 몰아서 넣을 때 중간 주기 반영)
+  const isBackfill = prev.lastActualDoseTime && ms(time) < ms(prev.lastActualDoseTime);
+  const state = clone(isBackfill ? prev : applyMissedCycles(prev, ms(time)));
   const sched = scheduleFor(state);
   const dose = { id: newId(), time: iso(ms(time)), recordedAt: iso(now) };
   state.doses.push(dose);
-  // 가장 최근 복용보다 예전 기록을 나중에 넣은 경우: 이력에만 추가하고 일정은 그대로 둔다
+  // 가장 최근 복약보다 예전 기록을 나중에 넣은 경우: 이력에만 추가하고 일정은 그대로 둔다
   if (state.lastActualDoseTime && ms(dose.time) < ms(state.lastActualDoseTime)) {
     state.cycles.push({
       id: newId(),
@@ -103,8 +105,8 @@ export function recordDose(prev, time, now = Date.now()) {
     });
     return state;
   }
-  // 앱이 자동으로 "미복용"으로 처리한 주기 중, 이번 복용시간이 그 복약 가능시간 안이면 복용으로 바로잡는다.
-  // 이번 복용보다 뒤에 시작하는 자동 미복용 주기는 예전 기준으로 계산된 것이라 무효 처리한다 (이력은 남김).
+  // 앱이 자동으로 "미복약"으로 처리한 주기 중, 이번 복약시간이 그 복약 가능시간 안이면 복약으로 바로잡는다.
+  // 이번 복약보다 뒤에 시작하는 자동 미복약 주기는 예전 기준으로 계산된 것이라 무효 처리한다 (이력은 남김).
   const t = ms(dose.time);
   let matched = null, firstVoided = null;
   for (const c of autoSkipsSinceLastDose(state)) {
@@ -143,13 +145,13 @@ export function recordDose(prev, time, now = Date.now()) {
   return state;
 }
 
-// 마지막 실제 복용 이후 앱이 자동으로 기록한 미복용 주기 (무효 처리된 것 제외)
+// 마지막 실제 복약 이후 앱이 자동으로 기록한 미복약 주기 (무효 처리된 것 제외)
 function autoSkipsSinceLastDose(state) {
   const since = state.lastActualDoseTime ? ms(state.lastActualDoseTime) : -Infinity;
   return state.cycles.filter((c) => c.status === STATUS.SKIPPED && !c.voided && c.windowStart && ms(c.targetTime) > since);
 }
 
-// 복약 가능시간 안에 실제 복용 기록이 있는 미복용 주기는 무효 처리한다 (이전 버전에서 생긴 잘못된 표시 정리)
+// 복약 가능시간 안에 실제 복약 기록이 있는 미복약 주기는 무효 처리한다 (이전 버전에서 생긴 잘못된 표시 정리)
 function voidSkipsCoveredByDoses(state) {
   for (const c of state.cycles) {
     if (c.status !== STATUS.SKIPPED || c.voided || !c.windowStart) continue;
@@ -159,15 +161,15 @@ function voidSkipsCoveredByDoses(state) {
   return state;
 }
 
-// 실제 복용시간이 목표와 다르면, 실제 시간 기준으로 바뀐 금식시간을 안내한다.
-// (계산 자체는 항상 실제 복용시간 기준이며, 이 함수는 안내 문구만 만든다)
+// 실제 복약시간이 목표와 다르면, 실제 시간 기준으로 바뀐 금식시간을 안내한다.
+// (계산 자체는 항상 실제 복약시간 기준이며, 이 함수는 안내 문구만 만든다)
 export function timingNoticeFor(state, doseTime, targetTime, kind, now = Date.now()) {
   if (!targetTime) return null;
   const deviationMinutes = Math.round((ms(doseTime) - ms(targetTime)) / 60000);
   if (kind === "recorded" && deviationMinutes === 0) return null;
   const s = scheduleFor(state);
   return {
-    kind, // recorded: 복용 기록, edited: 복용시간 수정
+    kind, // recorded: 복약 기록, edited: 복약시간 수정
     createdAt: iso(now),
     doseTime: iso(ms(doseTime)),
     targetTime,
@@ -186,12 +188,12 @@ export function formatDuration(minutes) {
 }
 
 export function deviationText(minutes) {
-  if (minutes === 0) return "목표시간에 맞춰 복용했어요";
-  return `목표보다 ${formatDuration(minutes)} ${minutes > 0 ? "늦게" : "일찍"} 복용했어요`;
+  if (minutes === 0) return "목표시간에 맞춰 복약했어요";
+  return `목표보다 ${formatDuration(minutes)} ${minutes > 0 ? "늦게" : "일찍"} 복약했어요`;
 }
 
-// 2. 복약 가능시간이 끝났는데 기록이 없으면 미복용/건너뜀으로 기록.
-// 복용 완료로 처리하지 않으며, 보충 복용을 만들지 않는다.
+// 2. 복약 가능시간이 끝났는데 기록이 없으면 미복약/건너뜀으로 기록.
+// 복약 완료로 처리하지 않으며, 보충 복약을 만들지 않는다.
 export function applyMissedCycles(prev, now = Date.now()) {
   let state = clone(prev);
   let guard = 0;
@@ -235,7 +237,7 @@ export function adjustTarget(prev, newTime, now = Date.now()) {
   return recomputeTargets(state);
 }
 
-// 실제 복용시간 수정 → 이후 일정 전체 재계산
+// 실제 복약시간 수정 → 이후 일정 전체 재계산
 export function editDoseTime(prev, doseId, newTime, now = Date.now()) {
   const state = clone(prev);
   const dose = state.doses.find((d) => d.id === doseId);
@@ -246,7 +248,7 @@ export function editDoseTime(prev, doseId, newTime, now = Date.now()) {
   const baseChanged = state.lastActualDoseTime !== latest.time;
   state.lastActualDoseTime = latest.time;
   if (baseChanged && state.adjustedTargetDoseTime) {
-    // 기준 복용시간이 바뀌면 이전 기준으로 수정한 목표는 해제하고 이력에 남긴다.
+    // 기준 복약시간이 바뀌면 이전 기준으로 수정한 목표는 해제하고 이력에 남긴다.
     state.targetAdjustmentHistory.push({
       id: newId(),
       changedAt: iso(now),
@@ -280,7 +282,7 @@ export const ALERT_KINDS = [
   { key: "target", label: "목표 복약시간" },
   { key: "windowEndingSoon", label: "복약 가능시간 30분 남음" },
   { key: "windowEnd", label: "복약 가능시간 종료" },
-  { key: "postFastEnd", label: "복용 후 금식 종료" },
+  { key: "postFastEnd", label: "복약 후 금식 종료" },
 ];
 export const PRE_FAST_OPTIONS = [0, 10, 30];
 
@@ -296,8 +298,8 @@ export function normalizeAlertSettings(raw) {
 }
 
 // 현재 상태에서 예정된 알림 목록 (모두 다시 계산해서 재설정한다)
-// lookaheadCycles: 앱이 꺼져 있는 동안 이번 주기를 놓치면 이어질 다음 주기(마지막 복용 +48시간) 알림도 미리 넣는다.
-// 복용을 기록하면 전부 다시 계산되므로 이 미리 넣은 알림은 사라진다.
+// lookaheadCycles: 앱이 꺼져 있는 동안 이번 주기를 놓치면 이어질 다음 주기(마지막 복약 +48시간) 알림도 미리 넣는다.
+// 복약을 기록하면 전부 다시 계산되므로 이 미리 넣은 알림은 사라진다.
 export function upcomingAlerts(state, now = Date.now(), settings = defaultAlertSettings(), lookaheadCycles = 0) {
   const own = alertsForCurrentCycle(state, now, settings);
   if (lookaheadCycles <= 0 || !state.finalTargetDoseTime) return own;
@@ -314,16 +316,16 @@ function alertsForCurrentCycle(state, now, settings) {
   const on = normalizeAlertSettings(settings);
   const list = [];
   if (s.postDoseFastingEnd) {
-    list.push({ key: "postFastEnd", at: s.postDoseFastingEnd, title: "복용 후 금식 종료", body: "복용 후 1시간 금식이 끝났어요." });
+    list.push({ key: "postFastEnd", at: s.postDoseFastingEnd, title: "복약 후 금식 종료", body: "복약 후 1시간 금식이 끝났어요." });
   }
   if (s.finalTargetDoseTime) {
     if (on.preFastMinutes) {
-      list.push({ key: "preFast", at: iso(ms(s.fastingStart) - on.preFastMinutes * MIN), title: `${on.preFastMinutes}분 뒤 금식 시작`, body: `${on.preFastMinutes}분 뒤부터 복용 전 금식 시간이에요. 필요하면 지금 식사를 마쳐 주세요.` });
+      list.push({ key: "preFast", at: iso(ms(s.fastingStart) - on.preFastMinutes * MIN), title: `${on.preFastMinutes}분 뒤 금식 시작`, body: `${on.preFastMinutes}분 뒤부터 복약 전 금식 시간이에요. 필요하면 지금 식사를 마쳐 주세요.` });
     }
-    list.push({ key: "fastStart", at: s.fastingStart, title: "금식 시작", body: "지금부터 복용 전 금식 시간이에요. 복약 가능시간이 시작됐어요." });
-    list.push({ key: "target", at: s.finalTargetDoseTime, title: "목표 복약시간", body: "목표 복약시간이에요. 복용하셨다면 앱에서 직접 기록해 주세요." });
+    list.push({ key: "fastStart", at: s.fastingStart, title: "금식 시작", body: "지금부터 복약 전 금식 시간이에요. 복약 가능시간이 시작됐어요." });
+    list.push({ key: "target", at: s.finalTargetDoseTime, title: "목표 복약시간", body: "목표 복약시간이에요. 복약하셨다면 앱에서 직접 기록해 주세요." });
     list.push({ key: "windowEndingSoon", at: iso(ms(s.windowEnd) - 30 * MIN), title: "복약 가능시간 30분 남음", body: "복약 가능시간이 곧 끝나요." });
-    list.push({ key: "windowEnd", at: s.windowEnd, title: "복약 가능시간 종료", body: "이번 주기는 미복용으로 기록돼요. 다음 복용은 처방 지침을 확인하세요." });
+    list.push({ key: "windowEnd", at: s.windowEnd, title: "복약 가능시간 종료", body: "이번 주기는 미복약으로 기록돼요. 다음 복약은 처방 지침을 확인하세요." });
   }
   return list
     .filter((a) => a.key === "preFast" || on[a.key])
@@ -333,7 +335,7 @@ function alertsForCurrentCycle(state, now, settings) {
 
 // 입력값 점검: 이상해 보이는 입력에 경고 문구를 만든다.
 // errors는 저장을 막고, warnings는 확인을 받은 뒤 저장한다.
-const CLOSE_DOSE_HOURS = 12; // 다른 복용 기록과 이보다 가까우면 중복 의심
+const CLOSE_DOSE_HOURS = 12; // 다른 복약 기록과 이보다 가까우면 중복 의심
 const OLD_DAYS = 30;
 const FAR_TARGET_DAYS = 7;
 
@@ -341,16 +343,16 @@ export function doseInputCheck(state, time, { now = Date.now(), editingDoseId = 
   const t = ms(time);
   const errors = [], warnings = [];
   if (Number.isNaN(t)) return { errors: ["날짜와 시간을 입력해 주세요."], warnings };
-  if (t > ms(now) + MIN) errors.push("미래 시간은 복용 기록으로 저장할 수 없어요.");
+  if (t > ms(now) + MIN) errors.push("미래 시간은 복약 기록으로 저장할 수 없어요.");
   if (ms(now) - t > OLD_DAYS * 24 * HOUR) warnings.push(`${OLD_DAYS}일 이상 지난 시간이에요. 날짜가 맞는지 확인해 주세요.`);
   const others = state.doses.filter((d) => d.id !== editingDoseId);
   const near = others.find((d) => Math.abs(ms(d.time) - t) < CLOSE_DOSE_HOURS * HOUR);
   if (near) {
-    warnings.push(`다른 복용 기록(${fmt(near.time)})과 ${formatDuration(Math.round(Math.abs(ms(near.time) - t) / MIN))} 차이예요. 같은 복용을 두 번 기록하는 건 아닌지 확인해 주세요.`);
+    warnings.push(`다른 복약 기록(${fmt(near.time)})과 ${formatDuration(Math.round(Math.abs(ms(near.time) - t) / MIN))} 차이예요. 같은 복약을 두 번 기록하는 건 아닌지 확인해 주세요.`);
   }
   if (!editingDoseId) {
     if (state.lastActualDoseTime && t < ms(state.lastActualDoseTime)) {
-      warnings.push(`가장 최근 복용(${fmt(state.lastActualDoseTime)})보다 예전 시간이에요. 기록에만 추가되고 다음 일정은 바뀌지 않아요.`);
+      warnings.push(`가장 최근 복약(${fmt(state.lastActualDoseTime)})보다 예전 시간이에요. 기록에만 추가되고 다음 일정은 바뀌지 않아요.`);
     } else {
       const s = scheduleFor(state);
       const inSkippedWindow = autoSkipsSinceLastDose(state).some((c) => t >= ms(c.windowStart) && t <= ms(c.windowEnd));
@@ -367,19 +369,19 @@ export function targetInputCheck(state, time, { now = Date.now(), fmt = iso } = 
   const errors = [], warnings = [];
   if (Number.isNaN(t)) return { errors: ["날짜와 시간을 입력해 주세요."], warnings };
   if (t + RULES.windowAfterHours * HOUR < ms(now)) {
-    errors.push("복약 가능시간까지 이미 지난 시간이에요. 저장하면 바로 미복용으로 처리되므로 저장할 수 없어요.");
+    errors.push("복약 가능시간까지 이미 지난 시간이에요. 저장하면 바로 미복약으로 처리되므로 저장할 수 없어요.");
   } else if (t < ms(now)) {
     warnings.push("이미 지난 시간이에요. 복약 가능시간이 곧 끝날 수 있어요.");
   }
   if (state.lastActualDoseTime && t - ms(state.lastActualDoseTime) < CLOSE_DOSE_HOURS * HOUR) {
-    warnings.push(`마지막 복용(${fmt(state.lastActualDoseTime)}) 후 ${formatDuration(Math.round((t - ms(state.lastActualDoseTime)) / MIN))}밖에 안 되는 시간이에요.`);
+    warnings.push(`마지막 복약(${fmt(state.lastActualDoseTime)}) 후 ${formatDuration(Math.round((t - ms(state.lastActualDoseTime)) / MIN))}밖에 안 되는 시간이에요.`);
   }
   if (t - ms(now) > FAR_TARGET_DAYS * 24 * HOUR) warnings.push(`${FAR_TARGET_DAYS}일 이상 뒤의 시간이에요. 날짜가 맞는지 확인해 주세요.`);
   return { errors, warnings };
 }
 
 // 홈 화면 위젯에 넘길 일정. 위젯은 현재시간에 맞는 주기를 골라 막대로 그린다.
-// cycles[0]은 현재 주기, 그 뒤는 복용 기록 없이 지나가면 이어질 주기(마지막 복용 +48시간 등).
+// cycles[0]은 현재 주기, 그 뒤는 복약 기록 없이 지나가면 이어질 주기(마지막 복약 +48시간 등).
 export function widgetPayload(state, lookaheadCycles = 2) {
   const cycles = [];
   let s = state;
