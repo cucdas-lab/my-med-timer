@@ -268,10 +268,10 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) { ti
 
 // 화면 아래 버전 표시
 if (isNative) {
-  nativeAppInfo().then((i) => { $("version").textContent = `앱 버전 ${i.versionName}`; })
-    .catch(() => { $("version").textContent = "앱 버전 확인 불가"; });
+  nativeAppInfo().then((i) => { $("version").textContent = `v${i.versionName}`; })
+    .catch(() => { $("version").textContent = ""; });
 } else {
-  $("version").textContent = "웹 버전 (항상 최신)";
+  $("version").textContent = "웹";
 }
 
 if (isNative) {

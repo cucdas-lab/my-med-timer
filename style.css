@@ -32,4 +32,4 @@ menu .primary { width: auto; font-size: 1rem; padding: 10px 14px; }
 .row input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--c); }
 .row select { font: inherit; padding: 6px; border-radius: 8px; }
 #alertNext { margin-top: 10px; }
-.version { text-align: center; margin-top: 4px; }
+.version { font-size: .75rem; font-weight: 400; opacity: .8; margin-left: 4px; }
