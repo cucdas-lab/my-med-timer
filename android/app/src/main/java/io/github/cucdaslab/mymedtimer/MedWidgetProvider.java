@@ -12,12 +12,8 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
-import android.graphics.Typeface;
 import android.os.Bundle;
 import android.os.SystemClock;
-import android.text.SpannableStringBuilder;
-import android.text.Spanned;
-import android.text.style.ForegroundColorSpan;
 import android.util.TypedValue;
 import android.widget.RemoteViews;
 import java.text.SimpleDateFormat;
@@ -39,14 +35,17 @@ public class MedWidgetProvider extends AppWidgetProvider {
     static final long TICK_MS = 5 * 60 * 1000L; // 현재시간 선 갱신 주기
     static final long HOUR = 3600 * 1000L;
 
-    static final int C_TRACK = 0xFFEEF0EF;
-    static final int C_PRE = 0xFFF3B58A;
-    static final int C_POST = 0xFF8FC9B5;
-    static final int C_POST_PLANNED = 0xFFC9E6DC;
-    static final int C_TARGET = 0xFF1F6F5C;
-    static final int C_NOW = 0xFFD32F2F;
-    static final int C_MUTED = 0xFF66706C;
-    static final int C_WARN = 0xFFB0552B;
+    // 어두운 고대비 디자인 색
+    static final int C_TRACK = 0xFF2E383D;
+    static final int C_PRE = 0xFF5FBF94;   // 복약 전 금식 (초록)
+    static final int C_POST = 0xFF6F9DE3;  // 복약 후 금식 (파랑)
+    static final int C_POST_PLANNED = 0xFF4A6A9A;
+    static final int C_TARGET = 0xFFF6C26B; // 목표/복용 (노랑)
+    static final int C_NOW = 0xFFF08A6B;    // 지금 (주황)
+    static final int C_TEXT = 0xFFFFFFFF;
+    static final int C_MUTED = 0xFF9AA5A9;
+    static final int C_SOFT = 0xFFC7CFD2;
+    static final int C_WARN = 0xFFF08A6B;
 
     @Override
     public void onUpdate(Context ctx, AppWidgetManager mgr, int[] ids) {
@@ -111,12 +110,16 @@ public class MedWidgetProvider extends AppWidgetProvider {
     // ---- 그릴 내용 고르기 ----
 
     static final class View {
-        String title = "";
-        String status = "";
-        boolean warn = false;
+        String title = "";      // 왼쪽 위
+        String phase = "";      // 오른쪽 위
+        boolean phaseWarn = false;
+        String big = "";        // 큰 숫자 (남은 시간)
+        String caption = "";    // 큰 숫자 설명
+        String day = "";        // 오른쪽 날짜
+        String markText = "";   // 오른쪽 노란 글자 (08:00 복용)
         long rangeStart, rangeEnd;
         long preStart, mark, postEnd;
-        boolean taken; // true: 마지막 복용 기준, false: 다음 목표 기준
+        boolean taken;          // true: 마지막 복용 기준, false: 다음 목표 기준
         boolean hasBar = false;
     }
 
@@ -153,12 +156,21 @@ public class MedWidgetProvider extends AppWidgetProvider {
         return m + "분";
     }
 
+    static String range(long a, long b) {
+        return hm(a) + "–" + hm(b);
+    }
+
+    static String dayOnly(long ms) {
+        return new SimpleDateFormat("M/d(E)", Locale.KOREAN).format(new Date(ms));
+    }
+
     static View pick(String payload, long now) {
         View v = new View();
         try {
             JSONObject p = new JSONObject(payload == null ? "{}" : payload);
             JSONArray cycles = p.optJSONArray("cycles");
             JSONObject last = p.optJSONObject("lastDose");
+            long postMs = Math.round(p.optDouble("postFastHours", 1) * HOUR);
             JSONObject cur = null;
             if (cycles != null) {
                 for (int i = 0; i < cycles.length(); i++) {
@@ -166,47 +178,61 @@ public class MedWidgetProvider extends AppWidgetProvider {
                     if (t(c, "windowEnd") > now) { cur = c; break; }
                 }
             }
-            // 복용 직후: 마지막 복용 기준 막대
             if (last != null && t(last, "postFastEnd") > now) {
+                // 복용 직후: 마지막 복용 기준
                 v.taken = true;
                 v.preStart = t(last, "fastingStart");
                 v.mark = t(last, "time");
                 v.postEnd = t(last, "postFastEnd");
-                v.title = "복용 후 금식 " + hm(v.postEnd) + "까지";
-                v.status = "남은 금식 " + left(v.postEnd - now);
-                v.warn = true;
+                v.title = "복용 완료";
+                v.phase = "복약 후 금식 · " + range(v.mark, v.postEnd);
+                v.big = left(v.postEnd - now);
+                v.caption = "복용 후 금식 남은 시간";
+                v.day = dayOnly(v.mark);
+                v.markText = hm(v.mark) + " 복용함";
             } else if (cur != null) {
                 v.taken = false;
                 v.preStart = t(cur, "fastingStart");
                 v.mark = t(cur, "target");
-                v.postEnd = v.mark + Math.round(p.optDouble("postFastHours", 1) * HOUR);
+                v.postEnd = v.mark + postMs;
                 long windowEnd = t(cur, "windowEnd");
-                v.title = "다음 복약 " + day(v.mark);
-                // 놓친 경우: 다음 금식이 시작되기 전까지만 미복용 안내, 그 뒤로는 평소처럼 표시
+                v.title = "다음 복약";
+                v.day = dayOnly(v.mark);
+                v.markText = hm(v.mark) + " 복용";
                 if (cur.optBoolean("ifMissed", false) && now < v.preStart) {
-                    v.status = "지난 복약 미복용 · 처방 지침 확인";
-                    v.warn = true;
+                    v.title = "지난 복약 미복용";
+                    v.phase = "다음 복용은 처방 지침 확인";
+                    v.phaseWarn = true;
+                    v.big = left(v.preStart - now);
+                    v.caption = "다음 금식 시작까지";
                 } else if (now < v.preStart) {
-                    v.status = "금식 시작까지 " + left(v.preStart - now);
+                    v.phase = "복약 전 금식 · " + range(v.preStart, v.mark);
+                    v.big = left(v.preStart - now);
+                    v.caption = "금식 시작까지 남은 시간";
                 } else if (now < v.mark) {
-                    v.status = "금식 중 · 목표까지 " + left(v.mark - now);
-                    v.warn = true;
+                    v.phase = "금식 중 · " + hm(v.mark) + " 복용";
+                    v.big = left(v.mark - now);
+                    v.caption = "복약까지 남은 시간";
                 } else {
-                    v.status = "복약 가능 " + hm(windowEnd) + "까지";
-                    v.warn = true;
+                    v.phase = "복약 가능 · " + hm(windowEnd) + "까지";
+                    v.phaseWarn = true;
+                    v.big = left(windowEnd - now);
+                    v.caption = "복약 가능시간 남음";
                 }
             } else {
                 v.title = "My Med Timer";
-                v.status = "앱에서 복용을 기록해 주세요";
+                v.big = "—";
+                v.caption = "앱에서 복용을 기록해 주세요";
                 return v;
             }
             v.hasBar = v.preStart > 0 && v.mark > 0;
             v.rangeStart = v.preStart - HOUR;
             v.rangeEnd = v.postEnd + HOUR;
         } catch (Exception e) {
+            v = new View();
             v.title = "My Med Timer";
-            v.status = "앱을 한 번 열어 주세요";
-            v.hasBar = false;
+            v.big = "—";
+            v.caption = "앱을 한 번 열어 주세요";
         }
         return v;
     }
@@ -218,17 +244,17 @@ public class MedWidgetProvider extends AppWidgetProvider {
     }
 
     static Bitmap drawBar(Context ctx, View v, long now, int widthPx) {
-        int h = Math.round(dp(ctx, 58));
+        int h = Math.round(dp(ctx, 40));
         Bitmap bmp = Bitmap.createBitmap(widthPx, h, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(bmp);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        float pad = dp(ctx, 4);
-        float barTop = dp(ctx, 18), barBot = dp(ctx, 36);
+        float pad = dp(ctx, 2);
+        float barTop = dp(ctx, 9), barBot = dp(ctx, 15);
         float x0 = pad, x1 = widthPx - pad;
         double span = Math.max(1, v.rangeEnd - v.rangeStart);
         java.util.function.LongFunction<Float> X = (ms) -> (float) (x0 + (x1 - x0) * Math.min(1, Math.max(0, (ms - v.rangeStart) / span)));
 
-        // 둥근 막대 영역 안에만 칠한다
+        // 얇은 둥근 막대
         Path clip = new Path();
         float r = (barBot - barTop) / 2;
         clip.addRoundRect(new RectF(x0, barTop, x1, barBot), r, r, Path.Direction.CW);
@@ -242,35 +268,35 @@ public class MedWidgetProvider extends AppWidgetProvider {
         c.drawRect(X.apply(v.mark), barTop, X.apply(v.postEnd), barBot, p);
         c.restore();
 
-        // 목표(또는 복용) 시각 선
-        p.setColor(C_TARGET);
+        // 목표(복용) 선과 지금 선
         float mx = X.apply(v.mark);
-        c.drawRect(mx - dp(ctx, 1.5f), barTop - dp(ctx, 2), mx + dp(ctx, 1.5f), barBot + dp(ctx, 2), p);
-
-        // 시간 글자
-        Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
-        tp.setTextSize(dp(ctx, 11));
-        tp.setTextAlign(Paint.Align.CENTER);
-        float ty = barBot + dp(ctx, 15);
-        tp.setColor(C_MUTED);
-        c.drawText(hm(v.preStart), clampText(tp, hm(v.preStart), X.apply(v.preStart), widthPx), ty, tp);
-        c.drawText(hm(v.postEnd), clampText(tp, hm(v.postEnd), X.apply(v.postEnd), widthPx), ty, tp);
-        tp.setColor(C_TARGET);
-        tp.setTypeface(Typeface.DEFAULT_BOLD);
-        String markLabel = (v.taken ? "복용 " : "") + hm(v.mark);
-        c.drawText(markLabel, clampText(tp, markLabel, mx, widthPx), ty, tp);
-
-        // 지금 선 (범위 밖이면 가장자리에 화살표)
         float nx = X.apply(now);
+        p.setColor(C_TARGET);
+        c.drawRoundRect(new RectF(mx - dp(ctx, 1.5f), dp(ctx, 2), mx + dp(ctx, 1.5f), dp(ctx, 22)), dp(ctx, 1), dp(ctx, 1), p);
         p.setColor(C_NOW);
-        c.drawRect(nx - dp(ctx, 1.2f), dp(ctx, 13), nx + dp(ctx, 1.2f), barBot + dp(ctx, 1), p);
-        Paint np = new Paint(Paint.ANTI_ALIAS_FLAG);
-        np.setColor(C_NOW);
-        np.setTextSize(dp(ctx, 11));
-        np.setTypeface(Typeface.DEFAULT_BOLD);
-        np.setTextAlign(Paint.Align.CENTER);
-        String nowLabel = now < v.rangeStart ? "◀ 지금" : now > v.rangeEnd ? "지금 ▶" : "지금";
-        c.drawText(nowLabel, clampText(np, nowLabel, nx, widthPx), dp(ctx, 11), np);
+        c.drawRoundRect(new RectF(nx - dp(ctx, 1.5f), dp(ctx, 2), nx + dp(ctx, 1.5f), dp(ctx, 22)), dp(ctx, 1), dp(ctx, 1), p);
+
+        // 아래 글자: 지금, 목표(복용)
+        Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
+        tp.setTextSize(dp(ctx, 12));
+        tp.setTextAlign(Paint.Align.CENTER);
+        float ty = dp(ctx, 36);
+        String nowLabel = (now < v.rangeStart ? "◀ " : "") + "지금 " + hm(now) + (now > v.rangeEnd ? " ▶" : "");
+        String markLabel = hm(v.mark) + (v.taken ? " 복용함" : " 복용");
+        float nxT = clampText(tp, nowLabel, nx, widthPx);
+        float mxT = clampText(tp, markLabel, mx, widthPx);
+        // 두 글자가 겹치면 서로 밀어낸다
+        float need = (tp.measureText(nowLabel) + tp.measureText(markLabel)) / 2 + dp(ctx, 8);
+        if (Math.abs(nxT - mxT) < need) {
+            if (nxT <= mxT) { nxT = mxT - need; } else { nxT = mxT + need; }
+            nxT = clampText(tp, nowLabel, nxT, widthPx);
+            if (Math.abs(nxT - mxT) < need) mxT = nxT <= mxT ? nxT + need : nxT - need;
+            mxT = clampText(tp, markLabel, mxT, widthPx);
+        }
+        tp.setColor(C_NOW);
+        c.drawText(nowLabel, nxT, ty, tp);
+        tp.setColor(C_TARGET);
+        c.drawText(markLabel, mxT, ty, tp);
         return bmp;
     }
 
@@ -287,18 +313,23 @@ public class MedWidgetProvider extends AppWidgetProvider {
 
         RemoteViews rv = new RemoteViews(ctx.getPackageName(), R.layout.widget_med);
         rv.setTextViewText(R.id.widget_title, v.title);
-        rv.setTextViewText(R.id.widget_status, v.status);
-        rv.setTextColor(R.id.widget_status, v.warn ? C_WARN : C_MUTED);
+        rv.setTextViewText(R.id.widget_phase, v.phase);
+        rv.setTextColor(R.id.widget_phase, v.phaseWarn ? C_WARN : C_MUTED);
+        rv.setTextViewText(R.id.widget_big, v.big);
+        rv.setTextViewText(R.id.widget_caption, v.caption);
+        rv.setTextViewText(R.id.widget_day, v.day);
+        rv.setTextViewText(R.id.widget_mark, v.markText);
 
         if (v.hasBar) {
             Bundle opts = mgr.getAppWidgetOptions(id);
             int wDp = opts != null ? opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0) : 0;
             if (wDp <= 0) wDp = 300;
-            int wPx = Math.max(200, Math.round(dp(ctx, wDp - 28))); // 좌우 여백 제외
+            int wPx = Math.max(200, Math.round(dp(ctx, wDp - 32))); // 좌우 여백 제외
             rv.setImageViewBitmap(R.id.widget_bar, drawBar(ctx, v, now, wPx));
             rv.setViewVisibility(R.id.widget_bar, android.view.View.VISIBLE);
             rv.setViewVisibility(R.id.widget_legend, android.view.View.VISIBLE);
-            rv.setTextViewText(R.id.widget_legend, legend(v.taken));
+            rv.setTextViewText(R.id.widget_pre_label, "복약 전 금식 " + range(v.preStart, v.mark));
+            rv.setTextViewText(R.id.widget_post_label, "복약 후 금식 " + range(v.mark, v.postEnd));
         } else {
             rv.setViewVisibility(R.id.widget_bar, android.view.View.GONE);
             rv.setViewVisibility(R.id.widget_legend, android.view.View.GONE);
@@ -308,24 +339,5 @@ public class MedWidgetProvider extends AppWidgetProvider {
         PendingIntent pi = PendingIntent.getActivity(ctx, 0, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         rv.setOnClickPendingIntent(R.id.widget_root, pi);
         mgr.updateAppWidget(id, rv);
-    }
-
-    static CharSequence legend(boolean taken) {
-        SpannableStringBuilder b = new SpannableStringBuilder();
-        append(b, "■ ", C_PRE);
-        b.append("복약 전 금식   ");
-        append(b, "| ", C_TARGET);
-        b.append(taken ? "복용   " : "목표   ");
-        append(b, "■ ", taken ? C_POST : C_POST_PLANNED);
-        b.append("복약 후 금식   ");
-        append(b, "| ", C_NOW);
-        b.append("지금");
-        return b;
-    }
-
-    static void append(SpannableStringBuilder b, String s, int color) {
-        int start = b.length();
-        b.append(s);
-        b.setSpan(new ForegroundColorSpan(color), start, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
     }
 }
