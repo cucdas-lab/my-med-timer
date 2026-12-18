@@ -202,7 +202,7 @@ function renderHero() {
     const cyc = dose && state.cycles.find((c) => c.doseId === dose.id && !c.voided);
     const pre = (t(cyc?.targetTime) ?? last) - 2 * H;
     const tg = t(cyc?.targetTime);
-    v = { pre, mark: last, post: last + H, taken: true, win: tg ? [tg - 2 * H, tg + 4 * H] : null, pill: ["복약 후 금식", "post"],
+    v = { pre, mark: last, post: last + H, taken: true, win: cyc?.windowStart ? [t(cyc.windowStart), t(cyc.windowEnd)] : tg ? [tg - 2 * H, tg + 4 * H] : null, pill: ["복약 후 금식", "post"],
       big: bigDuration(last + H - now), caption: `복약 후 금식 <b>${fmtTime(last + H)}</b> 까지 남았어요`, markLabel: `${fmtTime(last)} 복약` };
   } else if (s.finalTargetDoseTime) {
     const target = t(s.finalTargetDoseTime), pre = t(s.fastingStart), we = t(s.windowEnd);

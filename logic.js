@@ -66,14 +66,28 @@ function recomputeTargets(state) {
 }
 
 // 6. 최종 목표시간 기준 금식 및 복약 가능시간
+// 복약 가능시간은 직전 실제 복약시간 기준 (24시간 주기: +22 ~ +28시간, 48시간 주기: +46 ~ +52시간).
+// 목표시간을 직접 바꿔도 복약 가능시간은 움직이지 않는다. 직전 복약이 없으면 목표 기준.
+export function windowFor(state) {
+  const t = state.finalTargetDoseTime;
+  const last = state.lastActualDoseTime;
+  const base = last && state.nextCycleIntervalHours ? ms(last) + state.nextCycleIntervalHours * HOUR : t ? ms(t) : null;
+  if (base == null) return { windowStart: null, windowEnd: null };
+  return {
+    windowStart: iso(base - RULES.windowBeforeHours * HOUR),
+    windowEnd: iso(base + RULES.windowAfterHours * HOUR),
+  };
+}
+
 export function scheduleFor(state) {
   const t = state.finalTargetDoseTime;
   const lastDose = state.lastActualDoseTime;
+  const w = t ? windowFor(state) : { windowStart: null, windowEnd: null };
   return {
     finalTargetDoseTime: t,
     fastingStart: t ? iso(ms(t) - RULES.fastBeforeHours * HOUR) : null,
-    windowStart: t ? iso(ms(t) - RULES.windowBeforeHours * HOUR) : null,
-    windowEnd: t ? iso(ms(t) + RULES.windowAfterHours * HOUR) : null,
+    windowStart: w.windowStart,
+    windowEnd: w.windowEnd,
     postDoseFastingEnd: lastDose ? iso(ms(lastDose) + RULES.fastAfterHours * HOUR) : null,
     isAdjusted: Boolean(state.adjustedTargetDoseTime),
     previousCycleStatus: state.previousCycleStatus,
@@ -125,7 +139,9 @@ export function recordDose(prev, time, now = Date.now()) {
     target = matched.targetTime;
   } else {
     if (firstVoided) target = firstVoided.targetTime;
-    const w = target ? { start: iso(ms(target) - RULES.windowBeforeHours * HOUR), end: iso(ms(target) + RULES.windowAfterHours * HOUR) } : { start: null, end: null };
+    const w = firstVoided
+      ? { start: firstVoided.windowStart, end: firstVoided.windowEnd }
+      : { start: sched.windowStart, end: sched.windowEnd };
     state.cycles.push({
       id: newId(),
       status: STATUS.TAKEN,
@@ -373,6 +389,10 @@ export function targetInputCheck(state, time, { now = Date.now(), fmt = iso } = 
   } else if (t < ms(now)) {
     warnings.push("이미 지난 시간이에요. 복약 가능시간이 곧 끝날 수 있어요.");
   }
+  const w = windowFor(state);
+  if (!errors.length && state.lastActualDoseTime && w.windowStart && (t < ms(w.windowStart) || t > ms(w.windowEnd))) {
+    errors.push(`목표시간은 복약 가능시간(${fmt(w.windowStart)} ~ ${fmt(w.windowEnd)}) 안에서만 정할 수 있어요. 복약 가능시간은 직전 복약시간 기준이에요.`);
+  }
   if (state.lastActualDoseTime && t - ms(state.lastActualDoseTime) < CLOSE_DOSE_HOURS * HOUR) {
     warnings.push(`마지막 복약(${fmt(state.lastActualDoseTime)}) 후 ${formatDuration(Math.round((t - ms(state.lastActualDoseTime)) / MIN))}밖에 안 되는 시간이에요.`);
   }
@@ -407,6 +427,8 @@ export function widgetPayload(state, lookaheadCycles = 2) {
       target,
       fastingStart: iso((target ? ms(target) : ms(state.lastActualDoseTime)) - RULES.fastBeforeHours * HOUR),
       postFastEnd: iso(ms(state.lastActualDoseTime) + RULES.fastAfterHours * HOUR),
+      windowStart: cycle?.windowStart ?? null,
+      windowEnd: cycle?.windowEnd ?? null,
     };
   }
   return { version: 1, cycles, lastDose, postFastHours: RULES.fastAfterHours };

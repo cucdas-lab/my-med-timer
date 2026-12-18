@@ -61,7 +61,7 @@ test("B: 12/18 복약 가능시간 종료 → 건너뜀, 기본 목표 12/19 08:
   assert.equal(applyMissedCycles(s, kst("12-18T13:00")).cycles.length, s.cycles.length);
 });
 
-test("C: 48시간 목표를 12/19 10:00으로 수정 → 금식 08:00, 가능시간 08:00~14:00", () => {
+test("C: 48시간 목표를 12/19 10:00으로 수정 → 금식 08:00, 가능시간은 직전 복약 기준 06:00~12:00", () => {
   const s = afterC();
   assert.equal(s.defaultTargetDoseTime, kst("12-19T08:00")); // 기본값은 따로 유지
   assert.equal(s.adjustedTargetDoseTime, kst("12-19T10:00"));
@@ -71,12 +71,13 @@ test("C: 48시간 목표를 12/19 10:00으로 수정 → 금식 08:00, 가능시
   assert.equal(s.targetAdjustmentHistory[0].to, kst("12-19T10:00"));
   const sch = scheduleFor(s);
   assert.equal(sch.fastingStart, kst("12-19T08:00"));
-  assert.equal(sch.windowStart, kst("12-19T08:00"));
-  assert.equal(sch.windowEnd, kst("12-19T14:00"));
+  // 복약 가능시간은 직전 복약(12/17 08:00) +46 ~ +52시간 (사용자 결정으로 목표 기준에서 변경)
+  assert.equal(sch.windowStart, kst("12-19T06:00"));
+  assert.equal(sch.windowEnd, kst("12-19T12:00"));
   // 알림도 수정된 시간 기준
   const alerts = upcomingAlerts(s, kst("12-18T20:00"));
   assert.equal(alerts.find((a) => a.key === "fastStart").at, kst("12-19T08:00"));
-  assert.equal(alerts.find((a) => a.key === "windowEnd").at, kst("12-19T14:00"));
+  assert.equal(alerts.find((a) => a.key === "windowEnd").at, kst("12-19T12:00"));
 });
 
 test("D: 12/19 10:00 복약 → 다음 기본 목표 12/20 10:00", () => {
@@ -119,7 +120,7 @@ test("F: 앱을 다시 열어도 24/48시간 상태와 수정시간이 유지", 
   assert.deepEqual(loaded, c);
   assert.equal(loaded.nextCycleIntervalHours, 48);
   assert.equal(loaded.adjustedTargetDoseTime, kst("12-19T10:00"));
-  assert.equal(scheduleFor(loaded).windowStart, kst("12-19T08:00"));
+  assert.equal(scheduleFor(loaded).windowStart, kst("12-19T06:00")); // 직전 복약 기준 (목표를 바꿔도 그대로)
 
   const a = afterA();
   saveState(a, storage);
@@ -299,4 +300,19 @@ test("O: 과거 기록을 몰아서 넣으면 빠진 날은 미복약, 그 다�
   const taken = vis.find((c) => c.doseId === s.doses[1].id);
   assert.equal(taken.targetTime, kst("12-15T11:00")); // 마지막 복약 +48시간
   assert.equal(s.finalTargetDoseTime, kst("12-16T11:36"));
+});
+
+test("P: 복약 가능시간은 직전 복약 +22 ~ +28시간, 목표를 바꿔도 그대로", () => {
+  const a = afterA(); // 12/17 08:00 복약
+  let sch = scheduleFor(a);
+  assert.equal(sch.windowStart, kst("12-18T06:00"));
+  assert.equal(sch.windowEnd, kst("12-18T12:00"));
+  const adj = adjustTarget(a, kst("12-18T10:30"), kst("12-17T20:00"));
+  sch = scheduleFor(adj);
+  assert.equal(sch.windowStart, kst("12-18T06:00"));
+  assert.equal(sch.windowEnd, kst("12-18T12:00"));
+  assert.equal(sch.fastingStart, kst("12-18T08:30")); // 금식은 목표 기준
+  // 가능시간 밖 목표는 막음
+  assert.equal(targetInputCheck(a, kst("12-18T13:00"), { now: kst("12-17T20:00") }).errors.length, 1);
+  assert.equal(targetInputCheck(a, kst("12-18T11:00"), { now: kst("12-17T20:00") }).errors.length, 0);
 });

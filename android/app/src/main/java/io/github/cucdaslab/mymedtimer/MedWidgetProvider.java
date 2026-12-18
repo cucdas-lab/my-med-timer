@@ -120,7 +120,7 @@ public class MedWidgetProvider extends AppWidgetProvider {
         String markText = "";   // 오른쪽 노란 글자 (08:00 복약)
         long rangeStart, rangeEnd;
         long preStart, mark, postEnd;
-        long winStart = -1, winEnd = -1; // 복약 가능시간 (목표 -2시간 ~ +4시간)
+        long winStart = -1, winEnd = -1; // 복약 가능시간 (직전 복약 +22시간 ~ +28시간, 주기에 저장된 값)
         boolean phaseYellow = false;
         boolean taken;          // true: 마지막 복약 기준, false: 다음 목표 기준
         boolean hasBar = false;
@@ -194,7 +194,9 @@ public class MedWidgetProvider extends AppWidgetProvider {
                 v.day = dayOnly(v.mark);
                 v.markText = hm(v.mark) + " 복약함";
                 long lastTarget = t(last, "target");
-                if (lastTarget > 0) { v.winStart = lastTarget - 2 * HOUR; v.winEnd = lastTarget + 4 * HOUR; }
+                long lastWs = t(last, "windowStart"), lastWe = t(last, "windowEnd");
+                if (lastWs > 0 && lastWe > lastWs) { v.winStart = lastWs; v.winEnd = lastWe; }
+                else if (lastTarget > 0) { v.winStart = lastTarget - 2 * HOUR; v.winEnd = lastTarget + 4 * HOUR; }
             } else if (cur != null) {
                 v.taken = false;
                 v.preStart = t(cur, "fastingStart");
