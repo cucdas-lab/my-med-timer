@@ -73,7 +73,21 @@ public class MedWidgetProvider extends AppWidgetProvider {
     @Override
     public void onReceive(Context ctx, Intent intent) {
         super.onReceive(ctx, intent);
-        if (ACTION_TICK.equals(intent.getAction())) updateAll(ctx);
+        String a = intent.getAction();
+        if (ACTION_TICK.equals(a)) {
+            updateAll(ctx);
+        } else if (Intent.ACTION_BOOT_COMPLETED.equals(a)
+                || Intent.ACTION_MY_PACKAGE_REPLACED.equals(a)
+                || Intent.ACTION_TIME_CHANGED.equals(a)
+                || Intent.ACTION_TIMEZONE_CHANGED.equals(a)) {
+            // 재부팅하면 갱신 예약이 사라지므로 바로 다시 그리고 다시 예약한다. 시간/시간대가 바뀌어도 바로 다시 그린다.
+            updateAll(ctx);
+            if (hasWidgets(ctx)) scheduleTick(ctx);
+        }
+    }
+
+    static boolean hasWidgets(Context ctx) {
+        return AppWidgetManager.getInstance(ctx).getAppWidgetIds(new ComponentName(ctx, MedWidgetProvider.class)).length > 0;
     }
 
     static void updateAll(Context ctx) {
@@ -109,11 +123,20 @@ public class MedWidgetProvider extends AppWidgetProvider {
     static long t(JSONObject o, String k) {
         String s = o.optString(k, "");
         if (s.isEmpty() || "null".equals(s)) return -1;
+        // 보통은 "2026-12-18T23:00:00.000Z" 형식. 시간대가 붙은 형식이나 시간대 없는 형식(폰 시간대로 해석)도 읽는다.
         try {
             return Instant.parse(s).toEpochMilli();
-        } catch (Exception e) {
-            return -1;
+        } catch (Exception ignored) {
         }
+        try {
+            return java.time.OffsetDateTime.parse(s).toInstant().toEpochMilli();
+        } catch (Exception ignored) {
+        }
+        try {
+            return java.time.LocalDateTime.parse(s).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli();
+        } catch (Exception ignored) {
+        }
+        return -1;
     }
 
     static String hm(long ms) {
@@ -159,7 +182,8 @@ public class MedWidgetProvider extends AppWidgetProvider {
                 v.postEnd = v.mark + Math.round(p.optDouble("postFastHours", 1) * HOUR);
                 long windowEnd = t(cur, "windowEnd");
                 v.title = "다음 복약 " + day(v.mark);
-                if (cur.optBoolean("ifMissed", false)) {
+                // 놓친 경우: 다음 금식이 시작되기 전까지만 미복용 안내, 그 뒤로는 평소처럼 표시
+                if (cur.optBoolean("ifMissed", false) && now < v.preStart) {
                     v.status = "지난 복약 미복용 · 처방 지침 확인";
                     v.warn = true;
                 } else if (now < v.preStart) {
