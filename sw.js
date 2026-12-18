@@ -1,5 +1,5 @@
 // 오프라인에서도 앱이 열리도록 파일을 저장해 둔다
-const CACHE = "my-med-timer-v14";
+const CACHE = "my-med-timer-v15";
 const FILES = ["./", "index.html", "style.css", "app.js", "logic.js", "storage.js", "native.js", "manifest.webmanifest", "icon.svg"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener("activate", (e) => {

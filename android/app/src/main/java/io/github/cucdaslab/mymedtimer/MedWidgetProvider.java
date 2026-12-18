@@ -42,6 +42,7 @@ public class MedWidgetProvider extends AppWidgetProvider {
     static final int C_POST_PLANNED = 0xFF4A6A9A;
     static final int C_TARGET = 0xFFF6C26B; // 목표/복약 (노랑)
     static final int C_NOW = 0xFFF08A6B;    // 지금 (주황)
+    static final int C_WINDOW = 0x47F6C26B; // 복약 가능시간 (투명한 노랑)
     static final int C_TEXT = 0xFFFFFFFF;
     static final int C_MUTED = 0xFF9AA5A9;
     static final int C_SOFT = 0xFFC7CFD2;
@@ -119,6 +120,8 @@ public class MedWidgetProvider extends AppWidgetProvider {
         String markText = "";   // 오른쪽 노란 글자 (08:00 복약)
         long rangeStart, rangeEnd;
         long preStart, mark, postEnd;
+        long winStart = -1, winEnd = -1; // 복약 가능시간 (목표 -2시간 ~ +4시간)
+        boolean phaseYellow = false;
         boolean taken;          // true: 마지막 복약 기준, false: 다음 목표 기준
         boolean hasBar = false;
     }
@@ -190,12 +193,16 @@ public class MedWidgetProvider extends AppWidgetProvider {
                 v.caption = "복약 후 금식 남은 시간";
                 v.day = dayOnly(v.mark);
                 v.markText = hm(v.mark) + " 복약함";
+                long lastTarget = t(last, "target");
+                if (lastTarget > 0) { v.winStart = lastTarget - 2 * HOUR; v.winEnd = lastTarget + 4 * HOUR; }
             } else if (cur != null) {
                 v.taken = false;
                 v.preStart = t(cur, "fastingStart");
                 v.mark = t(cur, "target");
                 v.postEnd = v.mark + postMs;
                 long windowEnd = t(cur, "windowEnd");
+                v.winStart = t(cur, "windowStart");
+                v.winEnd = windowEnd;
                 v.title = "다음 복약";
                 v.day = dayOnly(v.mark);
                 v.markText = hm(v.mark) + " 복약";
@@ -206,16 +213,18 @@ public class MedWidgetProvider extends AppWidgetProvider {
                     v.big = left(v.preStart - now);
                     v.caption = "다음 금식 시작까지";
                 } else if (now < v.preStart) {
-                    v.phase = "복약 전 금식 · " + range(v.preStart, v.mark);
+                    v.phase = "복약 가능 " + range(v.winStart, v.winEnd); // 복약 전 금식 시간은 아래 초록 글자에만
+                    v.phaseYellow = true;
                     v.big = left(v.preStart - now);
                     v.caption = "금식 시작까지 남은 시간";
                 } else if (now < v.mark) {
-                    v.phase = "금식 중 · " + hm(v.mark) + " 복약";
+                    v.phase = "복약 가능 " + range(v.winStart, v.winEnd);
+                    v.phaseYellow = true;
                     v.big = left(v.mark - now);
                     v.caption = "복약까지 남은 시간";
                 } else {
                     v.phase = "복약 가능 · " + hm(windowEnd) + "까지";
-                    v.phaseWarn = true;
+                    v.phaseYellow = true;
                     v.big = left(windowEnd - now);
                     v.caption = "복약 가능시간 남음";
                 }
@@ -226,8 +235,9 @@ public class MedWidgetProvider extends AppWidgetProvider {
                 return v;
             }
             v.hasBar = v.preStart > 0 && v.mark > 0;
-            v.rangeStart = v.preStart - HOUR;
-            v.rangeEnd = v.postEnd + HOUR;
+            long half = HOUR / 2;
+            v.rangeStart = (v.winStart > 0 ? Math.min(v.preStart, v.winStart) : v.preStart) - half;
+            v.rangeEnd = (v.winEnd > 0 ? Math.max(v.postEnd, v.winEnd) : v.postEnd) + half;
         } catch (Exception e) {
             v = new View();
             v.title = "My Med Timer";
@@ -253,6 +263,13 @@ public class MedWidgetProvider extends AppWidgetProvider {
         float x0 = pad, x1 = widthPx - pad;
         double span = Math.max(1, v.rangeEnd - v.rangeStart);
         java.util.function.LongFunction<Float> X = (ms) -> (float) (x0 + (x1 - x0) * Math.min(1, Math.max(0, (ms - v.rangeStart) / span)));
+
+        // 복약 가능시간: 막대 뒤 투명한 노란 띠
+        if (v.winStart > 0 && v.winEnd > v.winStart) {
+            p.setColor(C_WINDOW);
+            float wr = dp(ctx, 5);
+            c.drawRoundRect(new RectF(X.apply(v.winStart), barTop - dp(ctx, 5), X.apply(v.winEnd), barBot + dp(ctx, 5)), wr, wr, p);
+        }
 
         // 얇은 둥근 막대
         Path clip = new Path();
@@ -314,7 +331,7 @@ public class MedWidgetProvider extends AppWidgetProvider {
         RemoteViews rv = new RemoteViews(ctx.getPackageName(), R.layout.widget_med);
         rv.setTextViewText(R.id.widget_title, v.title);
         rv.setTextViewText(R.id.widget_phase, v.phase);
-        rv.setTextColor(R.id.widget_phase, v.phaseWarn ? C_WARN : C_MUTED);
+        rv.setTextColor(R.id.widget_phase, v.phaseWarn ? C_WARN : v.phaseYellow ? C_TARGET : C_MUTED);
         rv.setTextViewText(R.id.widget_big, v.big);
         rv.setTextViewText(R.id.widget_caption, v.caption);
         rv.setTextViewText(R.id.widget_day, v.day);

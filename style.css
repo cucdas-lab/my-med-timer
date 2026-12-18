@@ -107,3 +107,7 @@ menu .primary { width: auto; font-size: 1rem; padding: 10px 16px; margin-top: 8p
 /* 앱: 상태 표시줄(시계, 알림)과 겹치지 않게 위아래 여백 */
 body.native header { padding-top: calc(max(env(safe-area-inset-top, 0px), 28px) + 12px); }
 body.native main { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 24px); }
+/* 복약 가능시간: 투명한 노란 띠 */
+.timeline .win { position: absolute; top: 15px; height: 22px; background: rgba(243,193,123,.24); border-radius: 6px; }
+.dot.win { background: rgba(243,193,123,.45); border-radius: 3px; width: 14px; }
+.timeline .tl.winl { color: #d9b77e; }

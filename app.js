@@ -201,11 +201,12 @@ function renderHero() {
     const dose = state.doses.find((d) => d.time === state.lastActualDoseTime);
     const cyc = dose && state.cycles.find((c) => c.doseId === dose.id && !c.voided);
     const pre = (t(cyc?.targetTime) ?? last) - 2 * H;
-    v = { pre, mark: last, post: last + H, taken: true, pill: ["복약 후 금식", "post"],
+    const tg = t(cyc?.targetTime);
+    v = { pre, mark: last, post: last + H, taken: true, win: tg ? [tg - 2 * H, tg + 4 * H] : null, pill: ["복약 후 금식", "post"],
       big: bigDuration(last + H - now), caption: `복약 후 금식 <b>${fmtTime(last + H)}</b> 까지 남았어요`, markLabel: `${fmtTime(last)} 복약` };
   } else if (s.finalTargetDoseTime) {
     const target = t(s.finalTargetDoseTime), pre = t(s.fastingStart), we = t(s.windowEnd);
-    v = { pre, mark: target, post: target + H, taken: false, markLabel: `${fmtTime(target)} 목표` };
+    v = { pre, mark: target, post: target + H, taken: false, win: [t(s.windowStart), we], markLabel: `${fmtTime(target)} 목표` };
     if (now < pre) Object.assign(v, { pill: ["복약 예정", ""], big: bigDuration(target - now), caption: `목표 시간 <b>${fmtTime(target)}</b> 까지 남았어요 · 금식은 ${fmtTime(pre)}부터` });
     else if (now < target) Object.assign(v, { pill: ["금식 중", "fasting"], big: bigDuration(target - now), caption: `목표 시간 <b>${fmtTime(target)}</b> 까지 남았어요` });
     else Object.assign(v, { pill: ["복약 가능", "window"], big: bigDuration(we - now), caption: `복약 가능시간 <b>${fmtTime(we)}</b> 까지 남았어요` });
@@ -221,19 +222,27 @@ function renderHero() {
   $("heroCaption").innerHTML = v.caption;
   $("phasePill").textContent = v.pill[0];
   $("phasePill").className = `pill ${v.pill[1]}`;
-  const start = v.pre - 30 * 60e3, end = v.post + 30 * 60e3;
+  // 복약 가능시간(투명한 노란 띠)까지 다 보이도록 범위를 잡는다
+  const start = Math.min(v.pre, v.win?.[0] ?? v.pre) - 30 * 60e3, end = Math.max(v.post, v.win?.[1] ?? v.post) + 30 * 60e3;
   const pct = (ms) => Math.min(100, Math.max(0, ((ms - start) / (end - start)) * 100));
   const nowLabel = `${now < start ? "◀ " : ""}지금 ${fmtTime(now)}${now > end ? " ▶" : ""}`;
   const clampPct = (p) => Math.min(88, Math.max(12, p));
   $("timeline").innerHTML =
+    (v.win ? `<div class="win" style="left:${pct(v.win[0])}%;width:${pct(v.win[1]) - pct(v.win[0])}%"></div>` : "") +
     `<div class="track"><div class="seg pre" style="left:${pct(v.pre)}%;width:${pct(v.mark) - pct(v.pre)}%"></div>` +
     `<div class="seg post${v.taken ? "" : " planned"}" style="left:${pct(v.mark)}%;width:${pct(v.post) - pct(v.mark)}%"></div></div>` +
     `<div class="now" style="left:${pct(now)}%"></div><div class="mark" style="left:${pct(v.mark)}%"></div>` +
     `<span class="tl nowl" style="left:${clampPct(pct(now))}%">${nowLabel}</span>` +
     `<span class="tl" style="left:${clampPct(pct(v.pre))}%">${fmtTime(v.pre)}</span>` +
     `<span class="tl markl" style="left:${clampPct(pct(v.mark))}%">${v.markLabel}</span>` +
-    `<span class="tl" style="left:${clampPct(pct(v.post))}%">${fmtTime(v.post)}</span>`;
+    (() => {
+      // 끝 글자: 복약 가능시간 끝 (없으면 복약 후 금식 끝). 목표 글자와 겹치면 생략
+      const endMs = v.win ? v.win[1] : v.post;
+      return Math.abs(pct(endMs) - pct(v.mark)) < 22 ? "" : `<span class="tl${v.win ? " winl" : ""}" style="left:${clampPct(pct(endMs))}%">${fmtTime(endMs)}</span>`;
+    })();
   $("timeline").hidden = false; $("timelineLegend").hidden = false;
+  $("winLegend").hidden = !v.win;
+  if (v.win) $("winLegend").innerHTML = `<i class="dot win"></i>복약 가능 ${fmtTime(v.win[0])}–${fmtTime(v.win[1])}`;
 }
 
 function renderCountdown() {
