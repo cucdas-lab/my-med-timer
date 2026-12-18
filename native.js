@@ -60,3 +60,8 @@ export async function nativeUpdateWidget(payload) {
   if (!Widget) return;
   await Widget.update(payload);
 }
+
+// 설치된 앱 버전 { versionName, versionCode }
+export async function nativeAppInfo() {
+  return Widget.info();
+}

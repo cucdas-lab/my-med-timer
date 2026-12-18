@@ -3,7 +3,7 @@ import {
   scheduleFor, upcomingAlerts, STATUS, deviationText, dismissTimingNotice, doseInputCheck, targetInputCheck, ALERT_KINDS, widgetPayload,
 } from "./logic.js";
 import { loadState, saveState, loadAlertSettings, saveAlertSettings } from "./storage.js";
-import { isNative, nativeSetup, nativePermissionStatus, nativeRequestPermissions, nativeSchedule, nativeNotifyNow, nativeUpdateWidget } from "./native.js";
+import { isNative, nativeSetup, nativePermissionStatus, nativeRequestPermissions, nativeSchedule, nativeNotifyNow, nativeUpdateWidget, nativeAppInfo } from "./native.js";
 
 const $ = (id) => document.getElementById(id);
 const fmt = (v) => v ? new Date(v).toLocaleString("ko-KR", { month: "numeric", day: "numeric", weekday: "short", hour: "2-digit", minute: "2-digit" }) : "-";
@@ -265,6 +265,14 @@ $("notifyBtn").onclick = async () => {
   }
 };
 document.addEventListener("visibilitychange", () => { if (!document.hidden) { tick(); updateNotifyBtn(); } });
+
+// 화면 아래 버전 표시
+if (isNative) {
+  nativeAppInfo().then((i) => { $("version").textContent = `앱 버전 ${i.versionName}`; })
+    .catch(() => { $("version").textContent = "앱 버전 확인 불가"; });
+} else {
+  $("version").textContent = "웹 버전 (항상 최신)";
+}
 
 if (isNative) {
   // 처음 열면 알림 권한 안내를 보여준다

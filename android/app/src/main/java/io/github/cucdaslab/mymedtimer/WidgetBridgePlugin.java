@@ -1,6 +1,7 @@
 package io.github.cucdaslab.mymedtimer;
 
 import android.content.Context;
+import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
@@ -19,5 +20,20 @@ public class WidgetBridgePlugin extends Plugin {
             .apply();
         MedWidgetProvider.updateAll(ctx);
         call.resolve();
+    }
+
+    /** 설치된 앱 버전 (화면 아래 표시용) */
+    @PluginMethod
+    public void info(PluginCall call) {
+        JSObject ret = new JSObject();
+        try {
+            Context ctx = getContext();
+            android.content.pm.PackageInfo pi = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
+            ret.put("versionName", pi.versionName);
+            ret.put("versionCode", pi.getLongVersionCode());
+        } catch (Exception e) {
+            ret.put("versionName", "?");
+        }
+        call.resolve(ret);
     }
 }
