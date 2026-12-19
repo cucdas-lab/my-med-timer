@@ -14,6 +14,9 @@ import android.graphics.Path;
 import android.graphics.RectF;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.RelativeSizeSpan;
 import android.util.TypedValue;
 import android.widget.RemoteViews;
 import java.text.SimpleDateFormat;
@@ -115,6 +118,7 @@ public class MedWidgetProvider extends AppWidgetProvider {
         String phase = "";      // 오른쪽 위
         boolean phaseWarn = false;
         String big = "";        // 큰 숫자 (남은 시간)
+        String bigSuffix = "";  // 큰 숫자 뒤 작은 글자 ("후")
         String caption = "";    // 큰 숫자 설명
         String day = "";        // 오른쪽 날짜
         String markText = "";   // 오른쪽 노란 글자 (08:00 복약)
@@ -188,10 +192,11 @@ public class MedWidgetProvider extends AppWidgetProvider {
                 v.preStart = t(last, "fastingStart");
                 v.mark = t(last, "time");
                 v.postEnd = t(last, "postFastEnd");
-                v.title = "복약 완료";
+                v.title = "금식 종료";
                 v.phase = ""; // 복약 후 금식 시간은 아래 파란 글자에만 표시
                 v.big = left(v.postEnd - now);
-                v.caption = "금식 종료 " + hm(v.postEnd) + "까지";
+                v.bigSuffix = "후";
+                v.caption = hm(v.postEnd) + "에 금식 종료";
                 v.day = dayOnly(v.mark);
                 v.markText = hm(v.mark) + " 복약함";
                 long lastTarget = t(last, "target");
@@ -206,30 +211,36 @@ public class MedWidgetProvider extends AppWidgetProvider {
                 long windowEnd = t(cur, "windowEnd");
                 v.winStart = t(cur, "windowStart");
                 v.winEnd = windowEnd;
-                v.title = "다음 복약";
                 v.day = dayOnly(v.mark);
                 v.markText = hm(v.mark) + " 복약";
                 if (cur.optBoolean("ifMissed", false) && now < v.preStart) {
-                    v.title = "지난 복약 미복약";
-                    v.phase = "다음 복약은 처방 지침 확인";
+                    v.title = "금식 시작";
+                    v.phase = "지난 복약 미복약 · 처방 지침 확인";
                     v.phaseWarn = true;
                     v.big = left(v.preStart - now);
-                    v.caption = "다음 금식 시작 " + hm(v.preStart) + "까지";
+                    v.bigSuffix = "후";
+                    v.caption = hm(v.preStart) + "에 금식 시작";
                 } else if (now < v.preStart) {
                     v.phase = "복약 가능 " + range(v.winStart, v.winEnd); // 복약 전 금식 시간은 아래 초록 글자에만
                     v.phaseYellow = true;
+                    v.title = "금식 시작";
                     v.big = left(v.preStart - now);
-                    v.caption = "금식 시작 " + hm(v.preStart) + "까지";
+                    v.bigSuffix = "후";
+                    v.caption = hm(v.preStart) + "에 금식 시작";
                 } else if (now < v.mark) {
                     v.phase = "복약 가능 " + range(v.winStart, v.winEnd);
                     v.phaseYellow = true;
+                    v.title = "복약";
                     v.big = left(v.mark - now);
-                    v.caption = "복약 시간 " + hm(v.mark) + "까지";
+                    v.bigSuffix = "후";
+                    v.caption = hm(v.mark) + " 복약";
                 } else {
                     v.phase = "복약 가능 · " + hm(windowEnd) + "까지";
                     v.phaseYellow = true;
+                    v.title = "복약 가능시간 종료";
                     v.big = left(windowEnd - now);
-                    v.caption = "복약 가능시간 " + hm(windowEnd) + "까지";
+                    v.bigSuffix = "후";
+                    v.caption = hm(windowEnd) + "까지 복약 가능";
                 }
             } else {
                 v.title = "My Med Timer";
@@ -354,7 +365,14 @@ public class MedWidgetProvider extends AppWidgetProvider {
         rv.setTextViewText(R.id.widget_title, v.title);
         rv.setTextViewText(R.id.widget_phase, v.phase);
         rv.setTextColor(R.id.widget_phase, v.phaseWarn ? C_WARN : v.phaseYellow ? C_TARGET : C_MUTED);
-        rv.setTextViewText(R.id.widget_big, v.big);
+        if (v.bigSuffix.isEmpty()) {
+            rv.setTextViewText(R.id.widget_big, v.big);
+        } else {
+            // "16분 후": 숫자는 크게, "후"는 작게
+            SpannableString big = new SpannableString(v.big + " " + v.bigSuffix);
+            big.setSpan(new RelativeSizeSpan(0.55f), v.big.length(), big.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            rv.setTextViewText(R.id.widget_big, big);
+        }
         rv.setTextViewText(R.id.widget_caption, v.caption);
         rv.setTextViewText(R.id.widget_day, v.day);
         rv.setTextViewText(R.id.widget_mark, v.markText);
