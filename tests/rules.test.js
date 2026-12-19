@@ -316,3 +316,20 @@ test("P: 복약 가능시간은 직전 복약 +22 ~ +28시간, 목표를 바꿔�
   assert.equal(targetInputCheck(a, kst("12-18T13:00"), { now: kst("12-17T20:00") }).errors.length, 1);
   assert.equal(targetInputCheck(a, kst("12-18T11:00"), { now: kst("12-17T20:00") }).errors.length, 0);
 });
+
+test("큰 숫자: 자동은 금식 시작 → 복약 → 복약 가능시간 끝, 고른 항목은 지나면 자동", async () => {
+  const { countdownFor } = await import("../logic.js");
+  const H = 3600e3, T = Date.parse("2026-12-20T01:30:00Z");
+  const p = { fastingStart: T - 2 * H, windowStart: T - 1.5 * H, windowEnd: T + 4.5 * H, target: T, postEnd: T + H, taken: false };
+  assert.equal(countdownFor(p, T - 3 * H).key, "fast");
+  assert.equal(countdownFor(p, T - H).key, "dose");
+  const late = countdownFor(p, T + H);
+  assert.deepEqual([late.key, late.suffix], ["windowEnd", "까지"]);
+  assert.equal(countdownFor(p, T - 3 * H, "window").key, "windowStart");
+  assert.equal(countdownFor(p, T - H, "window").key, "windowEnd");
+  assert.equal(countdownFor(p, T - 3 * H, "post").at, T + H);
+  assert.equal(countdownFor(p, T - H, "fast").key, "dose"); // 지났으면 자동
+  const taken = { ...p, taken: true, postEnd: T + 1.2 * H };
+  assert.equal(countdownFor(taken, T + 0.5 * H, "window").key, "post");
+  assert.equal(countdownFor(taken, T + 2 * H), null);
+});

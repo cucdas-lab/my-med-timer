@@ -172,6 +172,36 @@ public class MedWidgetProvider extends AppWidgetProvider {
         return new SimpleDateFormat("M/d(E)", Locale.KOREAN).format(new Date(ms));
     }
 
+    // 큰 숫자가 무엇을 셀지 (logic.js countdownFor와 같은 규칙).
+    // 자동: 금식 시작 → 복약 → 금식 종료, 복약 못 하고 목표가 지나면 복약 가능시간 끝까지.
+    // 앱에서 고른 항목이 있으면 그것을, 이미 지났으면 자동으로.
+    static boolean setCount(View v, long now, String title, long at, String suffix, String cap) {
+        if (at <= now) return false;
+        v.title = title;
+        v.big = left(at - now);
+        v.bigSuffix = suffix;
+        v.caption = hm(at) + cap;
+        return true;
+    }
+
+    static boolean countMode(View v, long now, String mode) {
+        switch (mode) {
+            case "fast": return !v.taken && setCount(v, now, "금식 시작", v.preStart, "후", "에 금식 시작");
+            case "window": return !v.taken && (setCount(v, now, "복약 가능시간", v.winStart, "후", "부터 복약 가능")
+                    || setCount(v, now, "복약 가능시간", v.winEnd, "까지", "까지 복약 가능"));
+            case "dose": return !v.taken && setCount(v, now, "복약", v.mark, "후", " 복약");
+            case "post": return setCount(v, now, "금식 종료", v.postEnd, "후", "에 금식 종료");
+            default: return false;
+        }
+    }
+
+    static void countdown(View v, long now, String mode) {
+        if (!"auto".equals(mode) && countMode(v, now, mode)) return;
+        if (v.taken) { countMode(v, now, "post"); return; }
+        if (countMode(v, now, "fast") || countMode(v, now, "dose")) return;
+        setCount(v, now, "복약 가능시간", v.winEnd, "까지", "까지 복약 가능");
+    }
+
     static View pick(String payload, long now) {
         View v = new View();
         try {
@@ -192,11 +222,7 @@ public class MedWidgetProvider extends AppWidgetProvider {
                 v.preStart = t(last, "fastingStart");
                 v.mark = t(last, "time");
                 v.postEnd = t(last, "postFastEnd");
-                v.title = "금식 종료";
                 v.phase = ""; // 복약 후 금식 시간은 아래 파란 글자에만 표시
-                v.big = left(v.postEnd - now);
-                v.bigSuffix = "후";
-                v.caption = hm(v.postEnd) + "에 금식 종료";
                 v.day = dayOnly(v.mark);
                 v.markText = hm(v.mark) + " 복약함";
                 long lastTarget = t(last, "target");
@@ -217,33 +243,14 @@ public class MedWidgetProvider extends AppWidgetProvider {
                 v.phase = missed ? "지난 복약 미복약 · 처방 지침 확인" : "복약 가능 " + range(v.winStart, v.winEnd);
                 v.phaseWarn = missed;
                 v.phaseYellow = true;
-                // 큰 숫자는 다음에 올 일을 센다: 금식 시작 / 복약 가능시간 시작 / 복약 (같은 시각이면 앞쪽 우선)
-                long[] at = {v.preStart, v.winStart, v.mark};
-                String[] title = {"금식 시작", "복약 가능시간", "복약"};
-                String[] cap = {"에 금식 시작", "부터 복약 가능", " 복약"};
-                int k = -1;
-                for (int i = 0; i < at.length; i++) {
-                    if (at[i] > now && (k < 0 || at[i] < at[k])) k = i;
-                }
-                if (k >= 0) {
-                    v.title = title[k];
-                    v.big = left(at[k] - now);
-                    v.bigSuffix = "후";
-                    v.caption = hm(at[k]) + cap[k];
-                } else {
-                    // 복약시간이 지났는데 기록이 없을 때: 복약 가능시간 끝까지
-                    v.phase = "복약 가능 · " + hm(windowEnd) + "까지";
-                    v.title = "복약 가능시간";
-                    v.big = left(windowEnd - now);
-                    v.bigSuffix = "까지";
-                    v.caption = hm(windowEnd) + "까지 복약 가능";
-                }
+                if (!missed && now >= v.mark) v.phase = "복약 가능 · " + hm(windowEnd) + "까지";
             } else {
                 v.title = "My Med Timer";
                 v.big = "—";
                 v.caption = "앱에서 복약을 기록해 주세요";
                 return v;
             }
+            countdown(v, now, p.optString("countMode", "auto"));
             v.hasBar = v.preStart > 0 && v.mark > 0;
             // 다음 단계 경계: 금식 시작 → 복약 시간 → (금식 종료 / 복약 가능시간 끝)
             long[] bounds = v.taken ? new long[]{v.postEnd} : new long[]{v.preStart, v.winStart, v.mark, v.winEnd};

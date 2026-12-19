@@ -1,6 +1,6 @@
 import {
   recordDose, applyMissedCycles, adjustTarget, editDoseTime,
-  scheduleFor, upcomingAlerts, STATUS, deviationText, dismissTimingNotice, doseInputCheck, targetInputCheck, ALERT_KINDS, widgetPayload, isNewerVersion,
+  scheduleFor, upcomingAlerts, STATUS, deviationText, dismissTimingNotice, doseInputCheck, targetInputCheck, ALERT_KINDS, widgetPayload, isNewerVersion, countdownFor, COUNT_MODES,
 } from "./logic.js";
 import { loadState, saveState, loadAlertSettings, saveAlertSettings } from "./storage.js";
 import { isNative, nativeSetup, nativePermissionStatus, nativeRequestPermissions, nativeSchedule, nativeNotifyNow, nativeUpdateWidget, nativeAppInfo,
@@ -190,6 +190,22 @@ function bigDuration(ms) {
   const part = (n, u) => `<span class="num">${n}</span><span class="unit">${u}</span>`;
   return h ? part(h, "시간") + (r ? part(r, "분") : "") : part(r, "분");
 }
+const COUNT_MODE_KEY = "myMedTimer.countMode";
+let countMode = localStorage.getItem(COUNT_MODE_KEY) || "auto";
+const COUNT_CAPTION = { fast: "에 금식 시작", windowStart: "부터 복약 가능", windowEnd: "까지 복약 가능", dose: " 복약", post: "에 금식 종료" };
+function renderCountModes() {
+  const el = $("countModes");
+  el.hidden = false;
+  el.innerHTML = COUNT_MODES.map(([k, label]) => `<button type="button" data-mode="${k}" class="${k === countMode ? "on" : ""}">${label}</button>`).join("");
+  el.querySelectorAll("button").forEach((b) => {
+    b.onclick = () => {
+      countMode = b.dataset.mode;
+      localStorage.setItem(COUNT_MODE_KEY, countMode);
+      renderHero();
+      if (isNative) nativeUpdateWidget({ ...widgetPayload(state), countMode }).catch((e) => console.warn("위젯 갱신 실패", e));
+    };
+  });
+}
 const AFTER = `<span class="unit">후</span>`, UNTIL = `<span class="unit">까지</span>`;
 function renderHero() {
   const now = Date.now();
@@ -204,29 +220,28 @@ function renderHero() {
     const pre = (t(cyc?.targetTime) ?? last) - 2 * H;
     const tg = t(cyc?.targetTime);
     v = { pre, mark: last, post: last + H, taken: true, win: cyc?.windowStart ? [t(cyc.windowStart), t(cyc.windowEnd)] : tg ? [tg - 2 * H, tg + 4 * H] : null, pill: ["복약 후 금식", "post"],
-      title: "금식 종료", big: bigDuration(last + H - now) + AFTER, caption: `<b>${fmtTime(last + H)}</b>에 금식 종료`, markLabel: `${fmtTime(last)} 복약` };
+      markLabel: `${fmtTime(last)} 복약` };
   } else if (s.finalTargetDoseTime) {
     const target = t(s.finalTargetDoseTime), pre = t(s.fastingStart), we = t(s.windowEnd);
     v = { pre, mark: target, post: target + H, taken: false, win: [t(s.windowStart), we], markLabel: `${fmtTime(target)} 목표` };
-    // 큰 숫자는 다음에 올 일을 센다: 금식 시작 / 복약 가능시간 시작 / 복약 (같은 시각이면 앞쪽 우선)
-    const ws = t(s.windowStart);
-    const next = [[pre, "금식 시작", "에 금식 시작"], [ws, "복약 가능시간", "부터 복약 가능"], [target, "복약", " 복약"]]
-      .filter(([at]) => at > now).reduce((a, b) => (!a || b[0] < a[0] ? b : a), null);
-    const pill = now < pre ? ["복약 예정", ""] : now < target ? ["금식 중", "fasting"] : ["복약 가능", "window"];
-    if (next) Object.assign(v, { pill, title: next[1], big: bigDuration(next[0] - now) + AFTER, caption: `<b>${fmtTime(next[0])}</b>${next[2]}` });
-    else Object.assign(v, { pill, title: "복약 가능시간", big: bigDuration(we - now) + UNTIL, caption: `<b>${fmtTime(we)}</b>까지 복약 가능` });
+    v.pill = now < pre ? ["복약 예정", ""] : now < target ? ["금식 중", "fasting"] : ["복약 가능", "window"];
   }
   if (!v) {
     $("heroTitle").textContent = "다음 목표 복약시간";
     $("heroBig").innerHTML = "-";
+    $("countModes").hidden = true;
     $("heroCaption").textContent = "첫 복약을 기록하거나 목표 복약시간을 설정해 주세요";
     $("phasePill").textContent = "기록 없음"; $("phasePill").className = "pill";
     $("timeline").hidden = true; $("timelineLegend").hidden = true;
     return;
   }
-  $("heroTitle").textContent = v.title;
-  $("heroBig").innerHTML = v.big;
-  $("heroCaption").innerHTML = v.caption;
+  // 큰 숫자: 자동(금식 시작 → 복약 → 금식 종료) 또는 고른 항목
+  const c = countdownFor({ fastingStart: v.pre, windowStart: v.win?.[0] ?? null, windowEnd: v.win?.[1] ?? null,
+    target: v.mark, postEnd: v.post, taken: v.taken }, now, countMode);
+  $("heroTitle").textContent = c ? c.title : "복약 기록";
+  $("heroBig").innerHTML = c ? bigDuration(c.at - now) + (c.suffix === "까지" ? UNTIL : AFTER) : "-";
+  $("heroCaption").innerHTML = c ? `<b>${fmtTime(c.at)}</b>${COUNT_CAPTION[c.key]}` : "";
+  renderCountModes();
   $("phasePill").textContent = v.pill[0];
   $("phasePill").className = `pill ${v.pill[1]}`;
   // 복약 가능시간(투명한 노란 띠)까지 다 보이도록 범위를 잡는다
@@ -283,7 +298,7 @@ function rescheduleAlerts() {
     : "예정된 알림이 없어요";
   if (isNative) {
     nativeSchedule(alerts).catch((e) => console.warn("알림 예약 실패", e));
-    nativeUpdateWidget(widgetPayload(state)).catch((e) => console.warn("위젯 갱신 실패", e));
+    nativeUpdateWidget({ ...widgetPayload(state), countMode }).catch((e) => console.warn("위젯 갱신 실패", e));
     return;
   }
   alertTimers = alerts.map((a) => {

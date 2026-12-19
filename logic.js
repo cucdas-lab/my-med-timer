@@ -445,3 +445,28 @@ export function isNewerVersion(tag, current) {
   }
   return false;
 }
+
+// 큰 숫자가 무엇을 셀지. mode: auto(단계별 자동) 또는 사용자가 고른 항목.
+// p = { fastingStart, windowStart, windowEnd, target, postEnd, taken } (ms, 없으면 null)
+// 반환 { key, title, at, suffix } 또는 null. 고른 항목이 이미 지났으면 자동으로 돌아간다.
+export const COUNT_MODES = [
+  ["auto", "자동"], ["fast", "금식 시작"], ["window", "복약 가능시간"], ["dose", "복약"], ["post", "금식 종료"],
+];
+export function countdownFor(p, now, mode = "auto") {
+  const fut = (x) => x != null && x > now;
+  const pick = {
+    fast: () => !p.taken && fut(p.fastingStart) && { key: "fast", title: "금식 시작", at: p.fastingStart, suffix: "후" },
+    window: () => !p.taken && (fut(p.windowStart)
+      ? { key: "windowStart", title: "복약 가능시간", at: p.windowStart, suffix: "후" }
+      : fut(p.windowEnd) && { key: "windowEnd", title: "복약 가능시간", at: p.windowEnd, suffix: "까지" }),
+    dose: () => !p.taken && fut(p.target) && { key: "dose", title: "복약", at: p.target, suffix: "후" },
+    post: () => fut(p.postEnd) && { key: "post", title: "금식 종료", at: p.postEnd, suffix: "후" },
+  };
+  if (mode !== "auto" && pick[mode]) {
+    const r = pick[mode]();
+    if (r) return r;
+  }
+  if (p.taken) return pick.post() || null;
+  // 자동: 금식 시작 → 복약 → (복약 못 하고 목표가 지나면) 복약 가능시간 끝까지
+  return pick.fast() || pick.dose() || (fut(p.windowEnd) && { key: "windowEnd", title: "복약 가능시간", at: p.windowEnd, suffix: "까지" }) || null;
+}
