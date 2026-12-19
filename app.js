@@ -190,6 +190,7 @@ function bigDuration(ms) {
   const part = (n, u) => `<span class="num">${n}</span><span class="unit">${u}</span>`;
   return h ? part(h, "시간") + (r ? part(r, "분") : "") : part(r, "분");
 }
+const AFTER = `<span class="unit">후</span>`;
 function renderHero() {
   const now = Date.now();
   const H = 3600e3;
@@ -203,21 +204,23 @@ function renderHero() {
     const pre = (t(cyc?.targetTime) ?? last) - 2 * H;
     const tg = t(cyc?.targetTime);
     v = { pre, mark: last, post: last + H, taken: true, win: cyc?.windowStart ? [t(cyc.windowStart), t(cyc.windowEnd)] : tg ? [tg - 2 * H, tg + 4 * H] : null, pill: ["복약 후 금식", "post"],
-      big: bigDuration(last + H - now), caption: `금식 종료 <b>${fmtTime(last + H)}</b>까지 남았어요`, markLabel: `${fmtTime(last)} 복약` };
+      title: "금식 종료", big: bigDuration(last + H - now) + AFTER, caption: `<b>${fmtTime(last + H)}</b>에 금식 종료`, markLabel: `${fmtTime(last)} 복약` };
   } else if (s.finalTargetDoseTime) {
     const target = t(s.finalTargetDoseTime), pre = t(s.fastingStart), we = t(s.windowEnd);
     v = { pre, mark: target, post: target + H, taken: false, win: [t(s.windowStart), we], markLabel: `${fmtTime(target)} 목표` };
-    if (now < pre) Object.assign(v, { pill: ["복약 예정", ""], big: bigDuration(pre - now), caption: `금식 시작 <b>${fmtTime(pre)}</b>까지 남았어요 · 복약 ${fmtTime(target)}` });
-    else if (now < target) Object.assign(v, { pill: ["금식 중", "fasting"], big: bigDuration(target - now), caption: `복약 시간 <b>${fmtTime(target)}</b>까지 남았어요` });
-    else Object.assign(v, { pill: ["복약 가능", "window"], big: bigDuration(we - now), caption: `복약 가능시간 <b>${fmtTime(we)}</b>까지 남았어요` });
+    if (now < pre) Object.assign(v, { pill: ["복약 예정", ""], title: "금식 시작", big: bigDuration(pre - now) + AFTER, caption: `<b>${fmtTime(pre)}</b>에 금식 시작 · ${fmtTime(target)} 복약` });
+    else if (now < target) Object.assign(v, { pill: ["금식 중", "fasting"], title: "복약", big: bigDuration(target - now) + AFTER, caption: `<b>${fmtTime(target)}</b> 복약` });
+    else Object.assign(v, { pill: ["복약 가능", "window"], title: "복약 가능시간 종료", big: bigDuration(we - now) + AFTER, caption: `<b>${fmtTime(we)}</b>까지 복약 가능` });
   }
   if (!v) {
+    $("heroTitle").textContent = "다음 목표 복약시간";
     $("heroBig").innerHTML = "-";
     $("heroCaption").textContent = "첫 복약을 기록하거나 목표 복약시간을 설정해 주세요";
     $("phasePill").textContent = "기록 없음"; $("phasePill").className = "pill";
     $("timeline").hidden = true; $("timelineLegend").hidden = true;
     return;
   }
+  $("heroTitle").textContent = v.title;
   $("heroBig").innerHTML = v.big;
   $("heroCaption").innerHTML = v.caption;
   $("phasePill").textContent = v.pill[0];
