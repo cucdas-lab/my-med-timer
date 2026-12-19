@@ -67,7 +67,7 @@ public class MedWidgetProvider extends AppWidgetProvider {
     @Override
     public void onDisabled(Context ctx) {
         AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
-        if (am != null) am.cancel(tickIntent(ctx));
+        if (am != null) { am.cancel(tickIntent(ctx)); am.cancel(boundaryIntent(ctx)); }
     }
 
     @Override
@@ -124,6 +124,7 @@ public class MedWidgetProvider extends AppWidgetProvider {
         boolean phaseYellow = false;
         boolean taken;          // true: 마지막 복약 기준, false: 다음 목표 기준
         boolean hasBar = false;
+        long nextChange = -1;   // 큰 숫자의 단계가 바뀌는 시각 (이때 바로 다시 그림)
     }
 
     static long t(JSONObject o, String k) {
@@ -190,7 +191,7 @@ public class MedWidgetProvider extends AppWidgetProvider {
                 v.title = "복약 완료";
                 v.phase = ""; // 복약 후 금식 시간은 아래 파란 글자에만 표시
                 v.big = left(v.postEnd - now);
-                v.caption = "복약 후 금식 남은 시간";
+                v.caption = "금식 종료 " + hm(v.postEnd) + "까지";
                 v.day = dayOnly(v.mark);
                 v.markText = hm(v.mark) + " 복약함";
                 long lastTarget = t(last, "target");
@@ -213,22 +214,22 @@ public class MedWidgetProvider extends AppWidgetProvider {
                     v.phase = "다음 복약은 처방 지침 확인";
                     v.phaseWarn = true;
                     v.big = left(v.preStart - now);
-                    v.caption = "다음 금식 시작까지";
+                    v.caption = "다음 금식 시작 " + hm(v.preStart) + "까지";
                 } else if (now < v.preStart) {
                     v.phase = "복약 가능 " + range(v.winStart, v.winEnd); // 복약 전 금식 시간은 아래 초록 글자에만
                     v.phaseYellow = true;
                     v.big = left(v.preStart - now);
-                    v.caption = "금식 시작까지 남은 시간";
+                    v.caption = "금식 시작 " + hm(v.preStart) + "까지";
                 } else if (now < v.mark) {
                     v.phase = "복약 가능 " + range(v.winStart, v.winEnd);
                     v.phaseYellow = true;
                     v.big = left(v.mark - now);
-                    v.caption = "복약까지 남은 시간";
+                    v.caption = "복약 시간 " + hm(v.mark) + "까지";
                 } else {
                     v.phase = "복약 가능 · " + hm(windowEnd) + "까지";
                     v.phaseYellow = true;
                     v.big = left(windowEnd - now);
-                    v.caption = "복약 가능시간 남음";
+                    v.caption = "복약 가능시간 " + hm(windowEnd) + "까지";
                 }
             } else {
                 v.title = "My Med Timer";
@@ -237,6 +238,9 @@ public class MedWidgetProvider extends AppWidgetProvider {
                 return v;
             }
             v.hasBar = v.preStart > 0 && v.mark > 0;
+            // 다음 단계 경계: 금식 시작 → 복약 시간 → (금식 종료 / 복약 가능시간 끝)
+            long[] bounds = v.taken ? new long[]{v.postEnd} : new long[]{v.preStart, v.mark, v.winEnd};
+            for (long b : bounds) if (b > now) { v.nextChange = b; break; }
             long half = HOUR / 2;
             v.rangeStart = (v.winStart > 0 ? Math.min(v.preStart, v.winStart) : v.preStart) - half;
             v.rangeEnd = (v.winEnd > 0 ? Math.max(v.postEnd, v.winEnd) : v.postEnd) + half;
@@ -325,10 +329,26 @@ public class MedWidgetProvider extends AppWidgetProvider {
         return Math.max(half, Math.min(w - half, x));
     }
 
+    private static PendingIntent boundaryIntent(Context ctx) {
+        Intent i = new Intent(ctx, MedWidgetProvider.class).setAction(ACTION_TICK);
+        return PendingIntent.getBroadcast(ctx, 2, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    // 단계가 바뀌는 순간(금식 시작, 복약 시간, 금식 종료)에 한 번 다시 그린다.
+    // 화면이 꺼져 있으면 깨우지 않고, 켜질 때 바로 갱신된다.
+    private static void scheduleBoundary(Context ctx, long at) {
+        AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+        if (am == null) return;
+        PendingIntent pi = boundaryIntent(ctx);
+        if (at <= 0) { am.cancel(pi); return; }
+        am.setWindow(AlarmManager.RTC, at + 1000, 60 * 1000L, pi);
+    }
+
     static void render(Context ctx, AppWidgetManager mgr, int id) {
         long now = System.currentTimeMillis();
         String payload = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_PAYLOAD, null);
         View v = pick(payload, now);
+        scheduleBoundary(ctx, v.nextChange);
 
         RemoteViews rv = new RemoteViews(ctx.getPackageName(), R.layout.widget_med);
         rv.setTextViewText(R.id.widget_title, v.title);
