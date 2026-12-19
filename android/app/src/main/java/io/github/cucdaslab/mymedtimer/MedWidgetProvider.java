@@ -213,33 +213,29 @@ public class MedWidgetProvider extends AppWidgetProvider {
                 v.winEnd = windowEnd;
                 v.day = dayOnly(v.mark);
                 v.markText = hm(v.mark) + " 복약";
-                if (cur.optBoolean("ifMissed", false) && now < v.preStart) {
-                    v.title = "금식 시작";
-                    v.phase = "지난 복약 미복약 · 처방 지침 확인";
-                    v.phaseWarn = true;
-                    v.big = left(v.preStart - now);
+                boolean missed = cur.optBoolean("ifMissed", false);
+                v.phase = missed ? "지난 복약 미복약 · 처방 지침 확인" : "복약 가능 " + range(v.winStart, v.winEnd);
+                v.phaseWarn = missed;
+                v.phaseYellow = true;
+                // 큰 숫자는 다음에 올 일을 센다: 금식 시작 / 복약 가능시간 시작 / 복약 (같은 시각이면 앞쪽 우선)
+                long[] at = {v.preStart, v.winStart, v.mark};
+                String[] title = {"금식 시작", "복약 가능시간", "복약"};
+                String[] cap = {"에 금식 시작", "부터 복약 가능", " 복약"};
+                int k = -1;
+                for (int i = 0; i < at.length; i++) {
+                    if (at[i] > now && (k < 0 || at[i] < at[k])) k = i;
+                }
+                if (k >= 0) {
+                    v.title = title[k];
+                    v.big = left(at[k] - now);
                     v.bigSuffix = "후";
-                    v.caption = hm(v.preStart) + "에 금식 시작";
-                } else if (now < v.preStart) {
-                    v.phase = "복약 가능 " + range(v.winStart, v.winEnd); // 복약 전 금식 시간은 아래 초록 글자에만
-                    v.phaseYellow = true;
-                    v.title = "금식 시작";
-                    v.big = left(v.preStart - now);
-                    v.bigSuffix = "후";
-                    v.caption = hm(v.preStart) + "에 금식 시작";
-                } else if (now < v.mark) {
-                    v.phase = "복약 가능 " + range(v.winStart, v.winEnd);
-                    v.phaseYellow = true;
-                    v.title = "복약";
-                    v.big = left(v.mark - now);
-                    v.bigSuffix = "후";
-                    v.caption = hm(v.mark) + " 복약";
+                    v.caption = hm(at[k]) + cap[k];
                 } else {
+                    // 복약시간이 지났는데 기록이 없을 때: 복약 가능시간 끝까지
                     v.phase = "복약 가능 · " + hm(windowEnd) + "까지";
-                    v.phaseYellow = true;
-                    v.title = "복약 가능시간 종료";
+                    v.title = "복약 가능시간";
                     v.big = left(windowEnd - now);
-                    v.bigSuffix = "후";
+                    v.bigSuffix = "까지";
                     v.caption = hm(windowEnd) + "까지 복약 가능";
                 }
             } else {
@@ -250,8 +246,8 @@ public class MedWidgetProvider extends AppWidgetProvider {
             }
             v.hasBar = v.preStart > 0 && v.mark > 0;
             // 다음 단계 경계: 금식 시작 → 복약 시간 → (금식 종료 / 복약 가능시간 끝)
-            long[] bounds = v.taken ? new long[]{v.postEnd} : new long[]{v.preStart, v.mark, v.winEnd};
-            for (long b : bounds) if (b > now) { v.nextChange = b; break; }
+            long[] bounds = v.taken ? new long[]{v.postEnd} : new long[]{v.preStart, v.winStart, v.mark, v.winEnd};
+            for (long b : bounds) if (b > now && (v.nextChange < 0 || b < v.nextChange)) v.nextChange = b;
             long half = HOUR / 2;
             v.rangeStart = (v.winStart > 0 ? Math.min(v.preStart, v.winStart) : v.preStart) - half;
             v.rangeEnd = (v.winEnd > 0 ? Math.max(v.postEnd, v.winEnd) : v.postEnd) + half;

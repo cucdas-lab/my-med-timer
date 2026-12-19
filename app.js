@@ -190,7 +190,7 @@ function bigDuration(ms) {
   const part = (n, u) => `<span class="num">${n}</span><span class="unit">${u}</span>`;
   return h ? part(h, "시간") + (r ? part(r, "분") : "") : part(r, "분");
 }
-const AFTER = `<span class="unit">후</span>`;
+const AFTER = `<span class="unit">후</span>`, UNTIL = `<span class="unit">까지</span>`;
 function renderHero() {
   const now = Date.now();
   const H = 3600e3;
@@ -208,9 +208,13 @@ function renderHero() {
   } else if (s.finalTargetDoseTime) {
     const target = t(s.finalTargetDoseTime), pre = t(s.fastingStart), we = t(s.windowEnd);
     v = { pre, mark: target, post: target + H, taken: false, win: [t(s.windowStart), we], markLabel: `${fmtTime(target)} 목표` };
-    if (now < pre) Object.assign(v, { pill: ["복약 예정", ""], title: "금식 시작", big: bigDuration(pre - now) + AFTER, caption: `<b>${fmtTime(pre)}</b>에 금식 시작 · ${fmtTime(target)} 복약` });
-    else if (now < target) Object.assign(v, { pill: ["금식 중", "fasting"], title: "복약", big: bigDuration(target - now) + AFTER, caption: `<b>${fmtTime(target)}</b> 복약` });
-    else Object.assign(v, { pill: ["복약 가능", "window"], title: "복약 가능시간 종료", big: bigDuration(we - now) + AFTER, caption: `<b>${fmtTime(we)}</b>까지 복약 가능` });
+    // 큰 숫자는 다음에 올 일을 센다: 금식 시작 / 복약 가능시간 시작 / 복약 (같은 시각이면 앞쪽 우선)
+    const ws = t(s.windowStart);
+    const next = [[pre, "금식 시작", "에 금식 시작"], [ws, "복약 가능시간", "부터 복약 가능"], [target, "복약", " 복약"]]
+      .filter(([at]) => at > now).reduce((a, b) => (!a || b[0] < a[0] ? b : a), null);
+    const pill = now < pre ? ["복약 예정", ""] : now < target ? ["금식 중", "fasting"] : ["복약 가능", "window"];
+    if (next) Object.assign(v, { pill, title: next[1], big: bigDuration(next[0] - now) + AFTER, caption: `<b>${fmtTime(next[0])}</b>${next[2]}` });
+    else Object.assign(v, { pill, title: "복약 가능시간", big: bigDuration(we - now) + UNTIL, caption: `<b>${fmtTime(we)}</b>까지 복약 가능` });
   }
   if (!v) {
     $("heroTitle").textContent = "다음 목표 복약시간";
