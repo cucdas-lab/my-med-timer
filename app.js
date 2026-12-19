@@ -203,13 +203,13 @@ function renderHero() {
     const pre = (t(cyc?.targetTime) ?? last) - 2 * H;
     const tg = t(cyc?.targetTime);
     v = { pre, mark: last, post: last + H, taken: true, win: cyc?.windowStart ? [t(cyc.windowStart), t(cyc.windowEnd)] : tg ? [tg - 2 * H, tg + 4 * H] : null, pill: ["복약 후 금식", "post"],
-      big: bigDuration(last + H - now), caption: `복약 후 금식 <b>${fmtTime(last + H)}</b> 까지 남았어요`, markLabel: `${fmtTime(last)} 복약` };
+      big: bigDuration(last + H - now), caption: `금식 종료 <b>${fmtTime(last + H)}</b>까지 남았어요`, markLabel: `${fmtTime(last)} 복약` };
   } else if (s.finalTargetDoseTime) {
     const target = t(s.finalTargetDoseTime), pre = t(s.fastingStart), we = t(s.windowEnd);
     v = { pre, mark: target, post: target + H, taken: false, win: [t(s.windowStart), we], markLabel: `${fmtTime(target)} 목표` };
-    if (now < pre) Object.assign(v, { pill: ["복약 예정", ""], big: bigDuration(target - now), caption: `목표 시간 <b>${fmtTime(target)}</b> 까지 남았어요 · 금식은 ${fmtTime(pre)}부터` });
-    else if (now < target) Object.assign(v, { pill: ["금식 중", "fasting"], big: bigDuration(target - now), caption: `목표 시간 <b>${fmtTime(target)}</b> 까지 남았어요` });
-    else Object.assign(v, { pill: ["복약 가능", "window"], big: bigDuration(we - now), caption: `복약 가능시간 <b>${fmtTime(we)}</b> 까지 남았어요` });
+    if (now < pre) Object.assign(v, { pill: ["복약 예정", ""], big: bigDuration(pre - now), caption: `금식 시작 <b>${fmtTime(pre)}</b>까지 남았어요 · 복약 ${fmtTime(target)}` });
+    else if (now < target) Object.assign(v, { pill: ["금식 중", "fasting"], big: bigDuration(target - now), caption: `복약 시간 <b>${fmtTime(target)}</b>까지 남았어요` });
+    else Object.assign(v, { pill: ["복약 가능", "window"], big: bigDuration(we - now), caption: `복약 가능시간 <b>${fmtTime(we)}</b>까지 남았어요` });
   }
   if (!v) {
     $("heroBig").innerHTML = "-";
