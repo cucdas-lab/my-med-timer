@@ -32,8 +32,14 @@
             android:id="@+id/widget_phase"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:textColor="#FF9AA5A9"
+            android:background="@drawable/pill_gray"
+            android:paddingLeft="9dp"
+            android:paddingRight="9dp"
+            android:paddingTop="2dp"
+            android:paddingBottom="2dp"
+            android:textColor="#FFC7CFD2"
             android:textSize="12sp"
+            android:textStyle="bold"
             android:maxLines="1" />
     </LinearLayout>
 
@@ -108,6 +114,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
+        android:gravity="bottom"
         android:visibility="gone">
         <TextView
             android:id="@+id/widget_pre_label"
@@ -117,12 +124,25 @@
             android:textColor="#FF5FBF94"
             android:textSize="11sp"
             android:maxLines="1" />
-        <TextView
-            android:id="@+id/widget_post_label"
+        <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:textColor="#FF6F9DE3"
-            android:textSize="11sp"
-            android:maxLines="1" />
+            android:orientation="vertical"
+            android:gravity="end">
+            <TextView
+                android:id="@+id/widget_win_label"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textColor="#FFF6C26B"
+                android:textSize="11sp"
+                android:maxLines="1" />
+            <TextView
+                android:id="@+id/widget_post_label"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textColor="#FF6F9DE3"
+                android:textSize="11sp"
+                android:maxLines="1" />
+        </LinearLayout>
     </LinearLayout>
 </LinearLayout>

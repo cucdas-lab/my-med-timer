@@ -414,6 +414,7 @@ export function widgetPayload(state, lookaheadCycles = 2) {
       windowEnd: sch.windowEnd,
       intervalHours: s.nextCycleIntervalHours,
       ifMissed: i > 0,
+      afterSkip: i > 0 || s.previousCycleStatus === STATUS.SKIPPED,
     });
     s = applyMissedCycles(s, ms(sch.windowEnd) + 1);
   }
@@ -469,4 +470,21 @@ export function countdownFor(p, now, mode = "auto") {
   if (p.taken) return pick.post() || null;
   // 자동: 금식 시작 → 복약 → (복약 못 하고 목표가 지나면) 복약 가능시간 끝까지
   return pick.fast() || pick.dose() || (fut(p.windowEnd) && { key: "windowEnd", title: "복약 가능시간", at: p.windowEnd, suffix: "까지" }) || null;
+}
+
+// 오른쪽 위 상태 (앱, 위젯 공통). p = { target, fastingStart, windowEnd, postEnd, taken, afterSkip } (ms)
+// 금식 대기 중: 목표 4시간 전 ~ 금식 시작 / 금식 중 (복약 전): 금식 시작 ~ 목표
+// 복약 시간 지남: 목표 ~ 복약 가능시간 끝 (기록 없음) / 금식 중 (복약 완료): 복약 ~ 복약 후 1시간
+// 미복약 · 처방 지침 확인: 지난 주기를 놓친 뒤 다음 대기 전까지 / 그 밖에는 금식 종료
+export const WAIT_BEFORE_HOURS = 4;
+export function statusFor(p, now) {
+  if (p.taken && p.postEnd != null && now < p.postEnd) return { key: "post", label: "금식 중 (복약 완료)" };
+  if (!p.taken && p.target != null) {
+    const waitStart = p.target - WAIT_BEFORE_HOURS * HOUR;
+    if (now >= waitStart && now < p.fastingStart) return { key: "wait", label: "금식 대기 중" };
+    if (now >= p.fastingStart && now < p.target) return { key: "pre", label: "금식 중 (복약 전)" };
+    if (now >= p.target && (p.windowEnd == null || now < p.windowEnd)) return { key: "late", label: "복약 시간 지남" };
+    if (now < waitStart && p.afterSkip) return { key: "miss", label: "미복약 · 처방 지침 확인" };
+  }
+  return { key: "end", label: "금식 종료" };
 }

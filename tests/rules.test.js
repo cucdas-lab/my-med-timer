@@ -333,3 +333,18 @@ test("큰 숫자: 자동은 금식 시작 → 복약 → 복약 가능시간 끝
   assert.equal(countdownFor(taken, T + 0.5 * H, "window").key, "post");
   assert.equal(countdownFor(taken, T + 2 * H), null);
 });
+
+test("상태: 금식 대기 중 → 금식 중(복약 전) → 복약 시간 지남 / 복약 완료 → 금식 종료, 미복약", async () => {
+  const { statusFor } = await import("../logic.js");
+  const H = 3600e3, T = Date.parse("2026-12-20T01:30:00Z");
+  const p = { target: T, fastingStart: T - 2 * H, windowEnd: T + 4 * H, postEnd: T + H, taken: false, afterSkip: false };
+  const k = (q, now) => statusFor(q, now).key;
+  assert.equal(k(p, T - 5 * H), "end");
+  assert.equal(k(p, T - 4 * H), "wait");
+  assert.equal(k(p, T - 2 * H), "pre");
+  assert.equal(k(p, T + H), "late");
+  assert.equal(k({ ...p, afterSkip: true }, T - 5 * H), "miss");
+  assert.equal(k({ ...p, afterSkip: true }, T - 3 * H), "wait");
+  assert.equal(k({ ...p, taken: true, postEnd: T + 0.5 * H }, T), "post");
+  assert.equal(k({ ...p, taken: true, postEnd: T + 0.5 * H }, T + H), "end");
+});

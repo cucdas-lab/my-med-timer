@@ -116,7 +116,6 @@ public class MedWidgetProvider extends AppWidgetProvider {
     static final class View {
         String title = "";      // 왼쪽 위
         String phase = "";      // 오른쪽 위
-        boolean phaseWarn = false;
         String big = "";        // 큰 숫자 (남은 시간)
         String bigSuffix = "";  // 큰 숫자 뒤 작은 글자 ("후")
         String caption = "";    // 큰 숫자 설명
@@ -125,7 +124,9 @@ public class MedWidgetProvider extends AppWidgetProvider {
         long rangeStart, rangeEnd;
         long preStart, mark, postEnd;
         long winStart = -1, winEnd = -1; // 복약 가능시간 (직전 복약 +22시간 ~ +28시간, 주기에 저장된 값)
-        boolean phaseYellow = false;
+        int phaseBg = R.drawable.pill_gray;
+        int phaseColor = C_SOFT;
+        boolean afterSkip = false; // 지난 주기를 놓쳤음
         boolean taken;          // true: 마지막 복약 기준, false: 다음 목표 기준
         boolean hasBar = false;
         long nextChange = -1;   // 큰 숫자의 단계가 바뀌는 시각 (이때 바로 다시 그림)
@@ -195,6 +196,22 @@ public class MedWidgetProvider extends AppWidgetProvider {
         }
     }
 
+    // 오른쪽 위 상태 (logic.js statusFor와 같은 규칙)
+    static void status(View v, long now) {
+        String label = "금식 종료";
+        int bg = R.drawable.pill_gray, fg = C_SOFT;
+        if (v.taken && now < v.postEnd) {
+            label = "금식 중 (복약 완료)"; bg = R.drawable.pill_blue; fg = 0xFF0D1D36;
+        } else if (!v.taken && v.mark > 0) {
+            long waitStart = v.mark - 4 * HOUR;
+            if (now >= waitStart && now < v.preStart) { label = "금식 대기 중"; }
+            else if (now >= v.preStart && now < v.mark) { label = "금식 중 (복약 전)"; bg = R.drawable.pill_green; fg = 0xFF0C2A20; }
+            else if (now >= v.mark && (v.winEnd <= 0 || now < v.winEnd)) { label = "복약 시간 지남"; bg = R.drawable.pill_yellow; fg = 0xFF3A2A08; }
+            else if (now < waitStart && v.afterSkip) { label = "미복약 · 처방 지침 확인"; bg = R.drawable.pill_orange; fg = 0xFF2A1208; }
+        }
+        v.phase = label; v.phaseBg = bg; v.phaseColor = fg;
+    }
+
     static void countdown(View v, long now, String mode) {
         if (!"auto".equals(mode) && countMode(v, now, mode)) return;
         if (v.taken) { countMode(v, now, "post"); return; }
@@ -222,7 +239,6 @@ public class MedWidgetProvider extends AppWidgetProvider {
                 v.preStart = t(last, "fastingStart");
                 v.mark = t(last, "time");
                 v.postEnd = t(last, "postFastEnd");
-                v.phase = ""; // 복약 후 금식 시간은 아래 파란 글자에만 표시
                 v.day = dayOnly(v.mark);
                 v.markText = hm(v.mark) + " 복약함";
                 long lastTarget = t(last, "target");
@@ -239,11 +255,7 @@ public class MedWidgetProvider extends AppWidgetProvider {
                 v.winEnd = windowEnd;
                 v.day = dayOnly(v.mark);
                 v.markText = hm(v.mark) + " 복약";
-                boolean missed = cur.optBoolean("ifMissed", false);
-                v.phase = missed ? "지난 복약 미복약 · 처방 지침 확인" : "복약 가능 " + range(v.winStart, v.winEnd);
-                v.phaseWarn = missed;
-                v.phaseYellow = true;
-                if (!missed && now >= v.mark) v.phase = "복약 가능 · " + hm(windowEnd) + "까지";
+                v.afterSkip = cur.optBoolean("afterSkip", false) || cur.optBoolean("ifMissed", false);
             } else {
                 v.title = "My Med Timer";
                 v.big = "—";
@@ -251,9 +263,10 @@ public class MedWidgetProvider extends AppWidgetProvider {
                 return v;
             }
             countdown(v, now, p.optString("countMode", "auto"));
+            status(v, now);
             v.hasBar = v.preStart > 0 && v.mark > 0;
             // 다음 단계 경계: 금식 시작 → 복약 시간 → (금식 종료 / 복약 가능시간 끝)
-            long[] bounds = v.taken ? new long[]{v.postEnd} : new long[]{v.preStart, v.winStart, v.mark, v.winEnd};
+            long[] bounds = v.taken ? new long[]{v.postEnd} : new long[]{v.mark - 4 * HOUR, v.preStart, v.winStart, v.mark, v.winEnd};
             for (long b : bounds) if (b > now && (v.nextChange < 0 || b < v.nextChange)) v.nextChange = b;
             long half = HOUR / 2;
             v.rangeStart = (v.winStart > 0 ? Math.min(v.preStart, v.winStart) : v.preStart) - half;
@@ -367,7 +380,9 @@ public class MedWidgetProvider extends AppWidgetProvider {
         RemoteViews rv = new RemoteViews(ctx.getPackageName(), R.layout.widget_med);
         rv.setTextViewText(R.id.widget_title, v.title);
         rv.setTextViewText(R.id.widget_phase, v.phase);
-        rv.setTextColor(R.id.widget_phase, v.phaseWarn ? C_WARN : v.phaseYellow ? C_TARGET : C_MUTED);
+        rv.setTextColor(R.id.widget_phase, v.phaseColor);
+        rv.setInt(R.id.widget_phase, "setBackgroundResource", v.phaseBg);
+        rv.setViewVisibility(R.id.widget_phase, v.phase.isEmpty() ? android.view.View.GONE : android.view.View.VISIBLE);
         if (v.bigSuffix.isEmpty()) {
             rv.setTextViewText(R.id.widget_big, v.big);
         } else {
@@ -390,6 +405,7 @@ public class MedWidgetProvider extends AppWidgetProvider {
             rv.setViewVisibility(R.id.widget_legend, android.view.View.VISIBLE);
             rv.setTextViewText(R.id.widget_pre_label, "복약 전 금식 " + range(v.preStart, v.mark));
             rv.setTextViewText(R.id.widget_post_label, "복약 후 금식 " + range(v.mark, v.postEnd));
+            rv.setTextViewText(R.id.widget_win_label, v.winStart > 0 && v.winEnd > v.winStart ? "복약 가능 " + range(v.winStart, v.winEnd) : "");
         } else {
             rv.setViewVisibility(R.id.widget_bar, android.view.View.GONE);
             rv.setViewVisibility(R.id.widget_legend, android.view.View.GONE);

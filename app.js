@@ -1,6 +1,6 @@
 import {
   recordDose, applyMissedCycles, adjustTarget, editDoseTime,
-  scheduleFor, upcomingAlerts, STATUS, deviationText, dismissTimingNotice, doseInputCheck, targetInputCheck, ALERT_KINDS, widgetPayload, isNewerVersion, countdownFor, COUNT_MODES,
+  scheduleFor, upcomingAlerts, STATUS, deviationText, dismissTimingNotice, doseInputCheck, targetInputCheck, ALERT_KINDS, widgetPayload, isNewerVersion, countdownFor, COUNT_MODES, statusFor,
 } from "./logic.js";
 import { loadState, saveState, loadAlertSettings, saveAlertSettings } from "./storage.js";
 import { isNative, nativeSetup, nativePermissionStatus, nativeRequestPermissions, nativeSchedule, nativeNotifyNow, nativeUpdateWidget, nativeAppInfo,
@@ -206,6 +206,7 @@ function renderCountModes() {
     };
   });
 }
+const STATUS_PILL = { wait: "", pre: "fasting", late: "window", post: "post", miss: "warn", end: "" };
 const AFTER = `<span class="unit">후</span>`, UNTIL = `<span class="unit">까지</span>`;
 function renderHero() {
   const now = Date.now();
@@ -219,12 +220,11 @@ function renderHero() {
     const cyc = dose && state.cycles.find((c) => c.doseId === dose.id && !c.voided);
     const pre = (t(cyc?.targetTime) ?? last) - 2 * H;
     const tg = t(cyc?.targetTime);
-    v = { pre, mark: last, post: last + H, taken: true, win: cyc?.windowStart ? [t(cyc.windowStart), t(cyc.windowEnd)] : tg ? [tg - 2 * H, tg + 4 * H] : null, pill: ["복약 후 금식", "post"],
+    v = { pre, mark: last, post: last + H, taken: true, win: cyc?.windowStart ? [t(cyc.windowStart), t(cyc.windowEnd)] : tg ? [tg - 2 * H, tg + 4 * H] : null,
       markLabel: `${fmtTime(last)} 복약` };
   } else if (s.finalTargetDoseTime) {
     const target = t(s.finalTargetDoseTime), pre = t(s.fastingStart), we = t(s.windowEnd);
     v = { pre, mark: target, post: target + H, taken: false, win: [t(s.windowStart), we], markLabel: `${fmtTime(target)} 목표` };
-    v.pill = now < pre ? ["복약 예정", ""] : now < target ? ["금식 중", "fasting"] : ["복약 가능", "window"];
   }
   if (!v) {
     $("heroTitle").textContent = "다음 목표 복약시간";
@@ -242,8 +242,11 @@ function renderHero() {
   $("heroBig").innerHTML = c ? bigDuration(c.at - now) + (c.suffix === "까지" ? UNTIL : AFTER) : "-";
   $("heroCaption").innerHTML = c ? `<b>${fmtTime(c.at)}</b>${COUNT_CAPTION[c.key]}` : "";
   renderCountModes();
-  $("phasePill").textContent = v.pill[0];
-  $("phasePill").className = `pill ${v.pill[1]}`;
+  // 오른쪽 위 상태 (위젯과 같은 문구)
+  const st = statusFor({ target: v.mark, fastingStart: v.pre, windowEnd: v.win?.[1] ?? null, postEnd: v.post, taken: v.taken,
+    afterSkip: state.previousCycleStatus === STATUS.SKIPPED }, now);
+  $("phasePill").textContent = st.label;
+  $("phasePill").className = `pill ${STATUS_PILL[st.key]}`;
   // 복약 가능시간(투명한 노란 띠)까지 다 보이도록 범위를 잡는다
   const start = Math.min(v.pre, v.win?.[0] ?? v.pre) - 30 * 60e3, end = Math.max(v.post, v.win?.[1] ?? v.post) + 30 * 60e3;
   const pct = (ms) => Math.min(100, Math.max(0, ((ms - start) / (end - start)) * 100));
