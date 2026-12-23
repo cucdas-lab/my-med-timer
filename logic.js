@@ -7,8 +7,7 @@ export const HOUR = 60 * 60 * 1000;
 const MIN = 60 * 1000;
 
 export const RULES = {
-  normalIntervalHours: 24, // 정상 복약 후 다음 목표
-  skipIntervalHours: 48, // 건너뛴 후 다음 목표 (마지막 실제 복약 기준)
+  normalIntervalHours: 24, // 다음 목표까지의 간격 (복약했을 때는 실제 복약시간 기준, 건너뛰었을 때는 놓친 목표시간 기준)
   windowBeforeHours: 2, // 복약 가능시간 시작: 목표 -2시간
   windowAfterHours: 4, // 복약 가능시간 종료: 목표 +4시간
   fastBeforeHours: 2, // 복약 전 금식: 목표 -2시간부터
@@ -33,6 +32,7 @@ export function emptyState() {
     previousCycleStatus: null,
     nextCycleIntervalHours: null,
     consecutiveSkips: 0,
+    nextTargetBaseTime: null, // 다음 기본 목표를 계산하는 기준시간 (복약시간 또는 마지막으로 놓친 목표시간)
     defaultTargetDoseTime: null,
     adjustedTargetDoseTime: null,
     finalTargetDoseTime: null,
@@ -41,37 +41,36 @@ export function emptyState() {
   };
 }
 
-// 연속으로 건너뛴 횟수에 따른 간격.
-// 1번 건너뜀 = 48시간. 같은 기준으로 또 건너뛰면 같은 시각이 반복되지 않도록 24시간씩 늘린다.
-export function intervalHoursFor(status, consecutiveSkips) {
-  if (status === STATUS.SKIPPED) {
-    return RULES.normalIntervalHours * (consecutiveSkips + 1);
-  }
-  return RULES.normalIntervalHours;
+// 다음 기본 목표의 기준시간.
+// 복약했으면 그 실제 복약시간, 건너뛰었으면 마지막으로 놓친 목표시간 (= 복약시간 + 건너뛴 날 수 x 24시간).
+// 어느 쪽이든 다음 목표는 기준시간 + 24시간이라서, 건너뛰어도 복약하던 시각이 다음 날로 그대로 넘어간다.
+export function nextTargetBaseFor(state) {
+  if (!state.lastActualDoseTime) return null;
+  return iso(ms(state.lastActualDoseTime) + state.consecutiveSkips * RULES.normalIntervalHours * HOUR);
 }
 
 // 4. 다음 복약시간 계산 우선순위 1~5
 function recomputeTargets(state) {
-  if (!state.lastActualDoseTime) {
+  state.nextTargetBaseTime = nextTargetBaseFor(state);
+  if (!state.nextTargetBaseTime) {
     state.nextCycleIntervalHours = null;
     state.defaultTargetDoseTime = null;
     state.finalTargetDoseTime = state.adjustedTargetDoseTime;
     return state;
   }
-  const hours = intervalHoursFor(state.previousCycleStatus, state.consecutiveSkips);
-  state.nextCycleIntervalHours = hours;
-  state.defaultTargetDoseTime = iso(ms(state.lastActualDoseTime) + hours * HOUR);
+  state.nextCycleIntervalHours = RULES.normalIntervalHours;
+  state.defaultTargetDoseTime = iso(ms(state.nextTargetBaseTime) + RULES.normalIntervalHours * HOUR);
   state.finalTargetDoseTime = state.adjustedTargetDoseTime ?? state.defaultTargetDoseTime;
   return state;
 }
 
 // 6. 최종 목표시간 기준 금식 및 복약 가능시간
-// 복약 가능시간은 직전 실제 복약시간 기준 (24시간 주기: +22 ~ +28시간, 48시간 주기: +46 ~ +52시간).
-// 목표시간을 직접 바꿔도 복약 가능시간은 움직이지 않는다. 직전 복약이 없으면 목표 기준.
+// 복약 가능시간은 자동 계산된 기본 목표시간 기준 -2 ~ +4시간
+// (= 기준시간 +22 ~ +28시간). 목표시간을 직접 바꿔도 복약 가능시간은 움직이지 않는다.
 export function windowFor(state) {
   const t = state.finalTargetDoseTime;
-  const last = state.lastActualDoseTime;
-  const base = last && state.nextCycleIntervalHours ? ms(last) + state.nextCycleIntervalHours * HOUR : t ? ms(t) : null;
+  const def = state.defaultTargetDoseTime;
+  const base = def ? ms(def) : t ? ms(t) : null;
   if (base == null) return { windowStart: null, windowEnd: null };
   return {
     windowStart: iso(base - RULES.windowBeforeHours * HOUR),
@@ -289,7 +288,13 @@ export function dismissTimingNotice(prev) {
 export function normalizeState(raw) {
   const base = emptyState();
   if (!raw || typeof raw !== "object") return base;
-  return voidSkipsCoveredByDoses(clone({ ...base, ...raw, schemaVersion: SCHEMA_VERSION }));
+  const state = voidSkipsCoveredByDoses(clone({ ...base, ...raw, schemaVersion: SCHEMA_VERSION }));
+  // 예전 버전은 기준시간 없이 "마지막 복약 + 48시간"으로 저장했다. 목표시간 자체는 같으므로 기준시간만 채운다.
+  if (state.lastActualDoseTime && !state.nextTargetBaseTime) {
+    state.nextTargetBaseTime = nextTargetBaseFor(state);
+    state.nextCycleIntervalHours = RULES.normalIntervalHours;
+  }
+  return state;
 }
 
 // 알림 종류별 켜기/끄기와 금식 시작 미리 알림(분). 기본값은 모두 켜짐, 미리 알림 없음.
@@ -314,7 +319,7 @@ export function normalizeAlertSettings(raw) {
 }
 
 // 현재 상태에서 예정된 알림 목록 (모두 다시 계산해서 재설정한다)
-// lookaheadCycles: 앱이 꺼져 있는 동안 이번 주기를 놓치면 이어질 다음 주기(마지막 복약 +48시간) 알림도 미리 넣는다.
+// lookaheadCycles: 앱이 꺼져 있는 동안 이번 주기를 놓치면 이어질 다음 주기(놓친 목표 +24시간) 알림도 미리 넣는다.
 // 복약을 기록하면 전부 다시 계산되므로 이 미리 넣은 알림은 사라진다.
 export function upcomingAlerts(state, now = Date.now(), settings = defaultAlertSettings(), lookaheadCycles = 0) {
   const own = alertsForCurrentCycle(state, now, settings);
@@ -401,7 +406,7 @@ export function targetInputCheck(state, time, { now = Date.now(), fmt = iso } = 
 }
 
 // 홈 화면 위젯에 넘길 일정. 위젯은 현재시간에 맞는 주기를 골라 막대로 그린다.
-// cycles[0]은 현재 주기, 그 뒤는 복약 기록 없이 지나가면 이어질 주기(마지막 복약 +48시간 등).
+// cycles[0]은 현재 주기, 그 뒤는 복약 기록 없이 지나가면 이어질 주기(놓친 목표 +24시간).
 export function widgetPayload(state, lookaheadCycles = 2) {
   const cycles = [];
   let s = state;

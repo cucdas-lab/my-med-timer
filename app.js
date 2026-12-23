@@ -55,8 +55,9 @@ function render() {
   $("adjBadge").hidden = !s.isAdjusted;
   $("fastStart").textContent = fmt(s.fastingStart);
   $("window").textContent = s.windowStart ? `${fmt(s.windowStart)} ~ ${fmtTime(s.windowEnd)}` : "-";
-  $("basis").textContent = state.lastActualDoseTime
-    ? `마지막 복약 ${fmt(state.lastActualDoseTime)} + ${state.nextCycleIntervalHours}시간` +
+  $("basis").textContent = state.nextTargetBaseTime
+    ? `${state.previousCycleStatus === STATUS.SKIPPED ? "건너뛴 목표" : "마지막 복약"} ` +
+      `${fmt(state.nextTargetBaseTime)} + ${state.nextCycleIntervalHours}시간` +
       (s.isAdjusted ? ` (기본값 ${fmt(state.defaultTargetDoseTime)})` : "")
     : "첫 복약을 기록하거나 목표시간을 정해주세요";
   $("skipNotice").hidden = state.previousCycleStatus !== STATUS.SKIPPED;
