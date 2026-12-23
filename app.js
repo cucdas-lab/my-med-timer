@@ -1,6 +1,6 @@
 import {
   recordDose, applyMissedCycles, adjustTarget, editDoseTime,
-  scheduleFor, upcomingAlerts, STATUS, deviationText, dismissTimingNotice, doseInputCheck, targetInputCheck, ALERT_KINDS, widgetPayload, isNewerVersion, countdownFor, COUNT_MODES, statusFor,
+  scheduleFor, upcomingAlerts, STATUS, deviationText, dismissTimingNotice, isTargetChangeNotice, doseInputCheck, targetInputCheck, ALERT_KINDS, widgetPayload, isNewerVersion, countdownFor, COUNT_MODES, statusFor,
 } from "./logic.js";
 import { loadState, saveState, loadAlertSettings, saveAlertSettings } from "./storage.js";
 import { isNative, nativeSetup, nativePermissionStatus, nativeRequestPermissions, nativeSchedule, nativeNotifyNow, nativeUpdateWidget, nativeAppInfo,
@@ -32,8 +32,18 @@ function commit(next) {
   rescheduleAlerts();
 }
 
-// 목표와 다른 시간 복약 → 실제 복약시간 기준으로 바뀐 금식시간 안내 문구
+// 바뀐 금식시간 안내 문구: 목표시간을 바꾼 경우, 또는 목표와 다른 시간에 복약한 경우 (실제 복약시간 기준)
 function timingNoticeText(n) {
+  if (isTargetChangeNotice(n)) {
+    const sameDay = new Date(n.fromTargetTime).toDateString() === new Date(n.targetTime).toDateString();
+    return [
+      n.kind === "target_reset"
+        ? "목표 복약시간을 기본 계산으로 되돌려서 금식시간도 조정됐어요."
+        : "목표 복약시간을 조정해서 금식시간도 조정됐어요.",
+      `목표: ${fmt(n.fromTargetTime)} → ${sameDay ? fmtTime(n.targetTime) : fmt(n.targetTime)}`,
+      `복약 전 금식: ${fmt(n.fastingStart)}부터`,
+    ];
+  }
   const s = scheduleFor(state);
   const lines = [n.kind === "edited"
     ? `복약시간을 ${fmt(n.doseTime)}로 수정했어요. ${deviationText(n.deviationMinutes)}.`

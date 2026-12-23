@@ -394,3 +394,34 @@ test("R: 48시간으로 저장된 예전 데이터를 읽어도 목표시간이 
   assert.equal(s.cycles.length, 1);
   assert.equal(s.doses.length, 1);
 });
+
+test("S: 금식 중 목표를 바꾸면 이전 복약 안내 대신 목표 조정 안내 (늦춤/앞당김/되돌리기)", () => {
+  // 12/18 07:45 (15분 일찍) 복약 → 목표 12/19 07:45, 금식 05:45부터
+  const s = recordDose(afterA(), kst("12-18T07:45"), kst("12-18T07:45"));
+  assert.equal(s.timingNotice.kind, "recorded");
+  const now = kst("12-19T06:30");
+  for (const [to, fast] of [["12-19T08:30", "12-19T06:30"], ["12-19T07:15", "12-19T05:15"]]) {
+    const n = adjustTarget(s, kst(to), now).timingNotice;
+    assert.deepEqual(n, {
+      kind: "target_adjusted", createdAt: now,
+      fromTargetTime: kst("12-19T07:45"), targetTime: kst(to), fastingStart: kst(fast),
+    });
+  }
+  const later = adjustTarget(s, kst("12-19T08:30"), now);
+  const reset = adjustTarget(later, null, kst("12-19T06:40")).timingNotice;
+  assert.equal(reset.kind, "target_reset");
+  assert.equal(reset.targetTime, kst("12-19T07:45"));
+  // 같은 시간으로 저장하면 바뀐 것이 없으므로 새 안내를 만들지 않는다
+  assert.equal(adjustTarget(s, kst("12-19T07:45"), now).timingNotice.kind, "recorded");
+  // 실제 복약 안내는 그대로: 바꾼 목표와 비교한다
+  const taken = recordDose(later, kst("12-19T08:00"), kst("12-19T08:00"));
+  assert.equal(taken.timingNotice.kind, "recorded");
+  assert.equal(taken.timingNotice.deviationMinutes, -30);
+  // 복약 없이 주기가 끝나면 지난 목표 조정 안내는 지운다
+  assert.equal(applyMissedCycles(later, kst("12-19T11:46")).timingNotice, null);
+  assert.equal(applyMissedCycles(s, kst("12-19T11:46")).timingNotice.kind, "recorded");
+});
+
+test("S2: 비교할 이전 목표가 없으면 (첫 목표 설정) 조정 안내를 만들지 않음", () => {
+  assert.equal(adjustTarget(emptyState(), kst("12-19T08:00"), kst("12-18T20:00")).timingNotice, null);
+});
