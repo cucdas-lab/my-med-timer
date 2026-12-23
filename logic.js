@@ -37,7 +37,7 @@ export function emptyState() {
     adjustedTargetDoseTime: null,
     finalTargetDoseTime: null,
     targetAdjustmentHistory: [],
-    timingNotice: null, // 목표와 다른 시간에 복약했을 때 바뀐 금식시간 안내
+    timingNotice: null, // 목표와 다른 시간에 복약했거나 목표시간을 바꿨을 때, 바뀐 금식시간 안내
   };
 }
 
@@ -227,6 +227,7 @@ export function applyMissedCycles(prev, now = Date.now()) {
     state.previousCycleStatus = STATUS.SKIPPED;
     state.consecutiveSkips += 1;
     state.adjustedTargetDoseTime = null;
+    if (isTargetChangeNotice(state.timingNotice)) state.timingNotice = null; // 지난 주기의 목표 조정 안내
     state = recomputeTargets(state);
     if (!state.lastActualDoseTime) {
       state.finalTargetDoseTime = null;
@@ -249,7 +250,24 @@ export function adjustTarget(prev, newTime, now = Date.now()) {
     reason: to ? "user_adjusted" : "reset_to_default",
   });
   state.adjustedTargetDoseTime = to;
-  return recomputeTargets(state);
+  recomputeTargets(state);
+  // 목표가 실제로 바뀌었으면 이전 복약 안내("목표보다 일찍 복약했어요")를 목표 조정 안내로 바꾼다
+  const from = prev.finalTargetDoseTime;
+  if (from && state.finalTargetDoseTime && ms(from) !== ms(state.finalTargetDoseTime)) {
+    state.timingNotice = {
+      kind: to ? "target_adjusted" : "target_reset",
+      createdAt: iso(now),
+      fromTargetTime: from,
+      targetTime: state.finalTargetDoseTime,
+      fastingStart: scheduleFor(state).fastingStart,
+    };
+  }
+  return state;
+}
+
+// 복약이 아니라 목표시간을 바꿔서 생긴 안내인지
+export function isTargetChangeNotice(notice) {
+  return notice?.kind === "target_adjusted" || notice?.kind === "target_reset";
 }
 
 // 실제 복약시간 수정 → 이후 일정 전체 재계산
