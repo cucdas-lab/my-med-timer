@@ -115,7 +115,8 @@ test("상태와 큰 숫자: 휴식기 → 24시간 전부터 복약 준비 → �
   const s = run(4, 17), sch = scheduleFor(s), ms = (v) => new Date(v).getTime();
   const p = { target: ms(sch.finalTargetDoseTime), fastingStart: ms(sch.fastingStart), windowStart: ms(sch.windowStart), windowEnd: ms(sch.windowEnd),
     postEnd: null, taken: false, afterSkip: false, rest: restFor(s) };
-  assert.equal(statusFor(p, at("01-17T12:00")).label, "금식 종료");
+  assert.equal(statusFor(p, at("01-17T12:00")).label, "휴식기");
+  assert.equal(statusFor({ ...p, afterSkip: true }, at("01-17T14:00")).key, "miss"); // 14D를 놓쳤으면 미복약 안내 유지
   assert.equal(statusFor(p, at("01-18T00:00")).label, "휴식기 1일차 / 7일");
   assert.equal(statusFor(p, at("01-20T14:00")).label, "휴식기 3일차 / 7일");
   assert.equal(statusFor(p, at("01-24T09:00")).label, "2C 복약 준비");

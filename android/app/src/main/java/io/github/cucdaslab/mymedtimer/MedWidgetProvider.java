@@ -221,7 +221,8 @@ public class MedWidgetProvider extends AppWidgetProvider {
             label = "금식 중 (복약 완료)"; bg = R.drawable.pill_blue; fg = 0xFF0D1D36;
         } else if (!v.taken && v.mark > 0) {
             long waitStart = v.preStart - 2 * HOUR;
-            if (v.restStart > 0 && now >= v.restStart && now < v.prepStart) {
+            if (v.restStart > 0 && now < v.restStart && !v.afterSkip) { label = "휴식기"; bg = R.drawable.pill_rest; fg = 0xFFDFE5FF; }
+            else if (v.restStart > 0 && now >= v.restStart && now < v.prepStart) {
                 label = "휴식기 " + ((now - v.restStart) / (24 * HOUR) + 1) + "일차 / " + v.restDays + "일"; bg = R.drawable.pill_rest; fg = 0xFFDFE5FF;
             }
             else if (v.restStart > 0 && now >= v.prepStart && now < waitStart) { label = v.nextCycle + "C 복약 준비"; }

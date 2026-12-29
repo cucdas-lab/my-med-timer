@@ -794,6 +794,8 @@ export function statusFor(p, now) {
   if (p.taken && p.postEnd != null && now < p.postEnd) return { key: "post", label: "금식 중 (복약 완료)" };
   if (!p.taken && p.target != null) {
     const waitStart = p.fastingStart - WAIT_BEFORE_FAST_HOURS * HOUR;
+    // 마지막 날 복약 후 금식이 끝나면 "금식 종료" 대신 바로 "휴식기" (일차는 다음 날부터 센다)
+    if (p.rest && now < p.rest.start && !p.afterSkip) return { key: "rest", label: "휴식기" };
     if (p.rest && now >= p.rest.start && now < p.rest.prepStart) {
       return { key: "rest", label: `휴식기 ${Math.floor((now - p.rest.start) / DAY) + 1}일차 / ${p.rest.days}일` };
     }
