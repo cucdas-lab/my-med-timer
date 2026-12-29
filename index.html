@@ -23,7 +23,7 @@
     <button id="updateBtn" class="small">업데이트</button>
   </section>
   <section id="skipNotice" class="notice" hidden>
-    지난 복약 가능시간이 지나 <b>미복약(건너뜀)</b>으로 기록됐어요.
+    지난 복약 가능시간이 지나 <b>미복약(건너뜀)</b>으로 기록됐어요. <span id="noDose">다음 복약 가능시간 전까지 <b>복약 금지</b>예요.</span>
     다음 복약 일정은 <b>처방 지침을 확인</b>하세요. 놓친 약을 한꺼번에 보충하지 마세요.
   </section>
 
@@ -104,8 +104,8 @@
       <summary>복약 사이클 설정</summary>
       <label class="row">사이클 사용 <input type="checkbox" id="cycleOn"></label>
       <label class="row">복약 기간 <select id="cycleOnWeeks"></select></label>
-      <label class="row">휴식 기간 <select id="cycleOffWeeks"></select></label>
-      <label class="row">1C 1D 날짜 (첫 복약일) <input type="date" id="cycleStart"></label>
+      <label class="row">휴약 기간 <select id="cycleOffWeeks"></select></label>
+      <label class="row">C1 D1 날짜 (첫 복약일) <input type="date" id="cycleStart"></label>
       <div id="cyclePreview" class="muted cycle-preview"></div>
       <button id="cycleSave" class="wide">저장</button>
     </details>

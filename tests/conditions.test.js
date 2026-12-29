@@ -95,7 +95,7 @@ test("금식 시간을 바꿔도 금식 대기 상태가 금식 시작 2시간 �
   assert.equal(statusFor(p, at("01-05T04:30")).key, "pre");
 });
 
-test("사이클과 함께: 휴식기 뒤 첫 목표는 같은 시각", () => {
+test("사이클과 함께: 휴약기 뒤 첫 목표는 같은 시각", () => {
   let s = setRegimen(emptyState(), { enabled: true, onWeeks: 1, offWeeks: 1, startDate: "2027-01-04" }, 0);
   s = setConditions(s, C({ intervalHours: 48 }), 0);
   for (const d of ["04", "06", "08", "10"]) s = recordDose(s, kst(`01-${d}T09:00`), at(`01-${d}T09:00`));

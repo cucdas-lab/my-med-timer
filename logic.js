@@ -50,17 +50,17 @@ export function emptyState() {
     adjustedTargetDoseTime: null,
     finalTargetDoseTime: null,
     targetAdjustmentHistory: [],
-    regimen: defaultRegimen(), // 복약 사이클 설정 (예: 2주 복약 + 1주 휴식)
+    regimen: defaultRegimen(), // 복약 사이클 설정 (예: 2주 복약 + 1주 휴약)
     conditions: defaultConditions(), // 복약 조건
     intervalAnchor: null, // 건너뛴 뒤 간격을 바꿨을 때의 계산 기준 { from, skips, time }
-    restGap: null, // 다음 목표 앞에 휴식기가 있으면 그 휴식기 { cycle, cycleStart, start, end }
+    restGap: null, // 다음 목표 앞에 휴약기가 있으면 그 휴약기 { cycle, cycleStart, start, end }
     timingNotice: null, // 목표와 다른 시간에 복약했거나 목표시간을 바꿨을 때, 바뀐 금식시간 안내
   };
 }
 
-// ---- 복약 사이클 (복약 주수 + 휴식 주수) ----
-// 일차는 날짜 기준: 건너뛴 날도 하루로 세고, 복약 기간 다음 날부터 휴식기.
-// 1C 1D는 설정한 날짜, 2C부터는 휴식기가 끝난 뒤 실제로 처음 복약한 날이 1D.
+// ---- 복약 사이클 (복약 주수 + 휴약 주수) ----
+// 일차는 날짜 기준: 건너뛴 날도 하루로 세고, 복약 기간 다음 날부터 휴약기.
+// C1 D1은 설정한 날짜, C2부터는 휴약기가 끝난 뒤 실제로 처음 복약한 날이 D1.
 export const MAX_ON_WEEKS = 12, MAX_OFF_WEEKS = 8;
 const DAY = 24 * HOUR;
 export function defaultRegimen() {
@@ -94,7 +94,7 @@ export function regimenPreview(raw) {
   return { onStart: start, onEnd: addDays(start, on - 1), offStart: addDays(start, on), offEnd: addDays(start, len - 1), next: addDays(start, len) };
 }
 
-// 자정 근처 복약은 실제 시각 대신 그 주기의 기본 목표 날짜로 센다 (예: 14D 23:30 목표를 00:20에 복약 → 14D)
+// 자정 근처 복약은 실제 시각 대신 그 주기의 기본 목표 날짜로 센다 (예: D14 23:30 목표를 00:20에 복약 → D14)
 function doseDayTimes(state) {
   const planned = new Map();
   for (const c of state.cycles) if (c.doseId && !c.voided && (c.dayTime ?? c.targetTime)) planned.set(c.doseId, c);
@@ -119,7 +119,7 @@ function regimenTimeline(state) {
   for (const t of [...doseDays.values()].sort((a, b) => a - b)) {
     if (t >= addDays(starts.at(-1), len)) starts.push(dayStart(t));
   }
-  // phase: on 복약, rest 휴식, pending 휴식이 끝났지만 다음 사이클 첫 복약 전
+  // phase: on 복약, rest 휴약, pending 휴약이 끝났지만 다음 사이클 첫 복약 전
   const at = (t) => {
     let i = starts.length - 1;
     while (i >= 0 && starts[i] > t) i--;
@@ -131,7 +131,7 @@ function regimenTimeline(state) {
   return { starts, on, len, doseDays, at };
 }
 
-// 다음 일정의 기준이 되는 마지막 복약 (휴식기 중 복약은 일정에 영향을 주지 않는다)
+// 다음 일정의 기준이 되는 마지막 복약 (휴약기 중 복약은 일정에 영향을 주지 않는다)
 function baseDoseTime(state, tl = regimenTimeline(state)) {
   if (!tl || !state.lastActualDoseTime) return state.lastActualDoseTime;
   let best = null;
@@ -142,7 +142,7 @@ function baseDoseTime(state, tl = regimenTimeline(state)) {
   return best ?? state.lastActualDoseTime;
 }
 
-// 휴식기 중 복약인지 (복약 가능시간 안의 복약은 해당 주기의 복약으로 본다)
+// 휴약기 중 복약인지 (복약 가능시간 안의 복약은 해당 주기의 복약으로 본다)
 function isRestDose(state, t) {
   if (regimenTimeline(state)?.at(t)?.phase !== "rest") return false;
   const w = windowFor(state);
@@ -150,7 +150,7 @@ function isRestDose(state, t) {
   return !inside(w.windowStart, w.windowEnd) && !autoSkipsSinceLastDose(state).some((c) => inside(c.windowStart, c.windowEnd));
 }
 
-// 다음 목표 앞의 휴식기 (ms). 없으면 null. 다음 사이클 첫 목표 24시간 전(prepStart)부터 복약 준비.
+// 다음 목표 앞의 휴약기 (ms). 없으면 null. 다음 사이클 첫 목표 24시간 전(prepStart)부터 복약 준비.
 export function restFor(state) {
   const g = state.restGap;
   if (!g || !state.finalTargetDoseTime) return null;
@@ -159,7 +159,7 @@ export function restFor(state) {
     onDays: dayDiff(cycleStart, start), days: dayDiff(start, end) };
 }
 
-// 복약 기록 표기: labels[주기 id] = { text: "1C 3D", phase }, rests = 이미 시작한 휴식기 목록
+// 복약 기록 표기: labels[주기 id] = { text: "C1 D3", phase }, rests = 이미 시작한 휴약기 목록
 export function cycleHistory(state, now = Date.now()) {
   const tl = regimenTimeline(state);
   const labels = {}, rests = [], cycles = [];
@@ -167,7 +167,7 @@ export function cycleHistory(state, now = Date.now()) {
   for (const c of state.cycles) {
     const t = c.doseId ? tl.doseDays.get(c.doseId) : c.dayTime ?? c.targetTime;
     const p = t == null ? null : tl.at(ms(t));
-    if (p) labels[c.id] = { text: `${p.cycle}C ${p.day ? `${p.day}D` : "대기"}`, phase: p.phase, cycle: p.cycle };
+    if (p) labels[c.id] = { text: `C${p.cycle} ${p.day ? `D${p.day}` : "대기"}`, phase: p.phase, cycle: p.cycle };
   }
   tl.starts.forEach((s, i) => {
     cycles.push({ cycle: i + 1, start: s, lastDay: addDays(s, tl.len - 1) });
@@ -199,7 +199,7 @@ export function historyGroups(state, now = Date.now()) {
   const groups = [];
   if (state.regimen.enabled) {
     for (const n of [...new Set(rows.map((r) => r.cycle))].sort((a, b) => b - a)) {
-      groups.push(group(n, n ? `${n}C` : "1C 이전", rows.filter((r) => r.cycle === n), cycles[n - 1]));
+      groups.push(group(n, n ? `C${n}` : "C1 이전", rows.filter((r) => r.cycle === n), cycles[n - 1]));
     }
   } else {
     const old = rows.filter((r) => !isRecent(r));
@@ -208,7 +208,7 @@ export function historyGroups(state, now = Date.now()) {
   return { recent: rows.filter(isRecent), groups };
 }
 
-// 사이클 설정 변경. 휴식기 날짜에 자동으로 생긴 미복약은 무효 처리하고(이력은 남김), 더는 휴식기가 아니면 되돌린다.
+// 사이클 설정 변경. 휴약기 날짜에 자동으로 생긴 미복약은 무효 처리하고(이력은 남김), 더는 휴약기가 아니면 되돌린다.
 export function setRegimen(prev, regimen, now = Date.now()) {
   const state = clone(prev);
   state.regimen = normalizeRegimen(regimen);
@@ -282,7 +282,7 @@ export function conditionAlerts(conditions, settings, targetTime) {
 
 // 다음 기본 목표와 그 기준시간.
 // 복약했으면 그 실제 복약시간, 건너뛰었으면 마지막으로 놓친 목표시간이 기준이고, 목표는 기준 + 복약 간격(기본 24시간).
-// 그래서 건너뛰어도 복약하던 시각이 다음 날로 그대로 넘어간다. 휴식기에 걸리면 휴식기가 끝난 날 같은 시각으로 미룬다.
+// 그래서 건너뛰어도 복약하던 시각이 다음 날로 그대로 넘어간다. 휴약기에 걸리면 휴약기가 끝난 날 같은 시각으로 미룬다.
 function nextTargetPlan(state) {
   const tl = regimenTimeline(state);
   const from = baseDoseTime(state, tl);
@@ -368,7 +368,7 @@ export function recordDose(prev, time, now = Date.now()) {
   const dose = { id: newId(), time: iso(ms(time)), recordedAt: iso(now) };
   state.doses.push(dose);
   // 가장 최근 복약보다 예전 기록을 나중에 넣은 경우: 이력에만 추가하고 일정은 그대로 둔다
-  // 휴식기 중 복약도 이력에 남기되 다음 사이클 일정은 그대로 둔다
+  // 휴약기 중 복약도 이력에 남기되 다음 사이클 일정은 그대로 둔다
   if (isBackfill || restDose) {
     state.cycles.push({
       id: newId(),
@@ -636,7 +636,7 @@ function alertsForCurrentCycle(state, now, settings) {
   }
   if (s.finalTargetDoseTime) {
     const rest = restFor(state);
-    if (rest) list.push({ key: "prep", at: iso(rest.prepStart), title: `${rest.nextCycle}C 복약 준비`, body: `24시간 뒤가 ${rest.nextCycle}C 1D 목표 복약시간이에요. 금식과 복약 알림이 다시 시작돼요.` });
+    if (rest) list.push({ key: "prep", at: iso(rest.prepStart), title: `C${rest.nextCycle} 복약 준비`, body: `24시간 뒤가 C${rest.nextCycle} D1 목표 복약시간이에요. 금식과 복약 알림이 다시 시작돼요.` });
     if (on.preFastMinutes && fastBeforeHours) {
       list.push({ key: "preFast", at: iso(ms(s.fastingStart) - on.preFastMinutes * MIN), title: `${on.preFastMinutes}분 뒤 금식 시작`, body: `${on.preFastMinutes}분 뒤부터 복약 전 금식 시간이에요. 필요하면 지금 식사를 마쳐 주세요.` });
     }
@@ -646,7 +646,7 @@ function alertsForCurrentCycle(state, now, settings) {
     if (!together && s.windowStart !== s.finalTargetDoseTime) list.push({ key: "windowStart", at: s.windowStart, title: "복약 가능시간 시작", body: "지금부터 복약 가능시간이에요." });
     list.push({ key: "target", at: s.finalTargetDoseTime, title: "목표 복약시간", body: "목표 복약시간이에요. 복약하셨다면 앱에서 직접 기록해 주세요." });
     list.push({ key: "windowEndingSoon", at: iso(ms(s.windowEnd) - 30 * MIN), title: "복약 가능시간 30분 남음", body: "복약 가능시간이 곧 끝나요." });
-    list.push({ key: "windowEnd", at: s.windowEnd, title: "복약 가능시간 종료", body: "이번 주기는 미복약으로 기록돼요. 다음 복약은 처방 지침을 확인하세요." });
+    list.push({ key: "windowEnd", at: s.windowEnd, title: "복약 가능시간 종료", body: "다음 복약 가능시간 전까지 복약 금지예요. 이번 주기는 미복약으로 기록돼요. 다음 복약은 처방 지침을 확인하세요." });
   }
   return list
     .filter((a) => a.key === "preFast" || on[a.key])
@@ -676,7 +676,7 @@ export function doseInputCheck(state, time, { now = Date.now(), editingDoseId = 
     if (base && t < ms(base)) {
       warnings.push(`가장 최근 복약(${fmt(base)})보다 예전 시간이에요. 기록에만 추가되고 다음 일정은 바뀌지 않아요.`);
     } else if (isRestDose(state, t)) {
-      warnings.push("지금 설정으로는 휴식기인 날짜예요. 기록에는 남지만 다음 사이클 일정은 바뀌지 않아요. 휴식기 복약 여부는 처방 지침을 확인하세요.");
+      warnings.push("지금 설정으로는 휴약기인 날짜예요. 기록에는 남지만 다음 사이클 일정은 바뀌지 않아요. 휴약기 복약 여부는 처방 지침을 확인하세요.");
     } else {
       const s = scheduleFor(state);
       const inSkippedWindow = autoSkipsSinceLastDose(state).some((c) => t >= ms(c.windowStart) && t <= ms(c.windowEnd));
@@ -773,7 +773,7 @@ export function countdownFor(p, now, mode = "auto") {
     dose: () => !p.taken && fut(p.target) && { key: "dose", title: "복약", at: p.target, suffix: "후" },
     post: () => fut(p.postEnd) && { key: "post", title: "금식 종료", at: p.postEnd, suffix: "후" },
   };
-  // 휴식기: 고른 항목과 상관없이 다음 사이클 첫 복약까지
+  // 휴약기: 고른 항목과 상관없이 다음 사이클 첫 복약까지
   if (!p.taken && p.rest && now < p.rest.prepStart && fut(p.target)) return { key: "cycle", title: "다음 사이클 복약", at: p.target, suffix: "후" };
   if (mode !== "auto" && pick[mode]) {
     const r = pick[mode]();
@@ -787,23 +787,23 @@ export function countdownFor(p, now, mode = "auto") {
 // 오른쪽 위 상태 (앱, 위젯 공통). p = { target, fastingStart, windowEnd, postEnd, taken, afterSkip } (ms)
 // 금식 대기 중: 금식 시작 2시간 전 ~ 금식 시작 / 금식 중 (복약 전): 금식 시작 ~ 목표
 // 복약 시간 지남: 목표 ~ 복약 가능시간 끝 (기록 없음) / 금식 중 (복약 완료): 복약 ~ 복약 후 1시간
-// 휴식기 N일차: 복약 기간 다음 날 0시 ~ 다음 사이클 첫 목표 24시간 전 / NC 복약 준비: 그 뒤 ~ 금식 대기 중 전
-// 미복약 · 처방 지침 확인: 지난 주기를 놓친 뒤 다음 대기 전까지 / 그 밖에는 금식 종료
+// 휴약기 N일차: 복약 기간 다음 날 0시 ~ 다음 사이클 첫 목표 24시간 전 / CN 복약 준비: 그 뒤 ~ 금식 대기 중 전
+// 복약 금지 · 처방 지침 확인: 지난 주기를 놓친 뒤 다음 대기 전까지 / 그 밖에는 금식 종료
 export const WAIT_BEFORE_FAST_HOURS = 2;
 export function statusFor(p, now) {
   if (p.taken && p.postEnd != null && now < p.postEnd) return { key: "post", label: "금식 중 (복약 완료)" };
   if (!p.taken && p.target != null) {
     const waitStart = p.fastingStart - WAIT_BEFORE_FAST_HOURS * HOUR;
-    // 마지막 날 복약 후 금식이 끝나면 "금식 종료" 대신 바로 "휴식기" (일차는 다음 날부터 센다)
-    if (p.rest && now < p.rest.start && !p.afterSkip) return { key: "rest", label: "휴식기" };
+    // 마지막 날 복약 후 금식이 끝나면 "금식 종료" 대신 바로 "휴약기" (일차는 다음 날부터 센다)
+    if (p.rest && now < p.rest.start && !p.afterSkip) return { key: "rest", label: "휴약기" };
     if (p.rest && now >= p.rest.start && now < p.rest.prepStart) {
-      return { key: "rest", label: `휴식기 ${Math.floor((now - p.rest.start) / DAY) + 1}일차 / ${p.rest.days}일` };
+      return { key: "rest", label: `휴약기 ${Math.floor((now - p.rest.start) / DAY) + 1}일차 / ${p.rest.days}일` };
     }
-    if (p.rest && now >= p.rest.prepStart && now < waitStart) return { key: "prep", label: `${p.rest.nextCycle}C 복약 준비` };
+    if (p.rest && now >= p.rest.prepStart && now < waitStart) return { key: "prep", label: `C${p.rest.nextCycle} 복약 준비` };
     if (now >= waitStart && now < p.fastingStart) return { key: "wait", label: "금식 대기 중" };
     if (now >= p.fastingStart && now < p.target) return { key: "pre", label: "금식 중 (복약 전)" };
     if (now >= p.target && (p.windowEnd == null || now < p.windowEnd)) return { key: "late", label: "복약 시간 지남" };
-    if (now < waitStart && p.afterSkip) return { key: "miss", label: "미복약 · 처방 지침 확인" };
+    if (now < waitStart && p.afterSkip) return { key: "miss", label: "복약 금지 · 처방 지침 확인" };
   }
   return { key: "end", label: "금식 종료" };
 }

@@ -46,7 +46,7 @@ public class MedWidgetProvider extends AppWidgetProvider {
     static final int C_TARGET = 0xFFF6C26B; // 목표/복약 (노랑)
     static final int C_NOW = 0xFFF08A6B;    // 지금 (주황)
     static final int C_WINDOW = 0x47F6C26B; // 복약 가능시간 (투명한 노랑)
-    static final int C_REST = 0xFF5A68A8;       // 휴식기 막대
+    static final int C_REST = 0xFF5A68A8;       // 휴약기 막대
     static final int C_REST_TEXT = 0xFFA9B9E8;
     static final int C_TEXT = 0xFFFFFFFF;
     static final int C_MUTED = 0xFF9AA5A9;
@@ -131,10 +131,10 @@ public class MedWidgetProvider extends AppWidgetProvider {
         boolean afterSkip = false; // 지난 주기를 놓쳤음
         boolean taken;          // true: 마지막 복약 기준, false: 다음 목표 기준
         boolean hasBar = false;
-        // 다음 목표 앞의 휴식기 (logic.js restFor와 같은 값, 없으면 restStart = -1)
+        // 다음 목표 앞의 휴약기 (logic.js restFor와 같은 값, 없으면 restStart = -1)
         long cycleStart = -1, restStart = -1, restEnd = -1, prepStart = -1;
         int restDays = 0, cycle = 0, nextCycle = 0;
-        boolean resting = false; // 휴식기 화면(사이클 막대)으로 그린다
+        boolean resting = false; // 휴약기 화면(사이클 막대)으로 그린다
         long nextChange = -1;   // 큰 숫자의 단계가 바뀌는 시각 (이때 바로 다시 그림)
     }
 
@@ -221,26 +221,26 @@ public class MedWidgetProvider extends AppWidgetProvider {
             label = "금식 중 (복약 완료)"; bg = R.drawable.pill_blue; fg = 0xFF0D1D36;
         } else if (!v.taken && v.mark > 0) {
             long waitStart = v.preStart - 2 * HOUR;
-            if (v.restStart > 0 && now < v.restStart && !v.afterSkip) { label = "휴식기"; bg = R.drawable.pill_rest; fg = 0xFFDFE5FF; }
+            if (v.restStart > 0 && now < v.restStart && !v.afterSkip) { label = "휴약기"; bg = R.drawable.pill_rest; fg = 0xFFDFE5FF; }
             else if (v.restStart > 0 && now >= v.restStart && now < v.prepStart) {
-                label = "휴식기 " + ((now - v.restStart) / (24 * HOUR) + 1) + "일차 / " + v.restDays + "일"; bg = R.drawable.pill_rest; fg = 0xFFDFE5FF;
+                label = "휴약기 " + ((now - v.restStart) / (24 * HOUR) + 1) + "일차 / " + v.restDays + "일"; bg = R.drawable.pill_rest; fg = 0xFFDFE5FF;
             }
-            else if (v.restStart > 0 && now >= v.prepStart && now < waitStart) { label = v.nextCycle + "C 복약 준비"; }
+            else if (v.restStart > 0 && now >= v.prepStart && now < waitStart) { label = "C" + v.nextCycle + " 복약 준비"; }
             else if (now >= waitStart && now < v.preStart) { label = "금식 대기 중"; }
             else if (now >= v.preStart && now < v.mark) { label = "금식 중 (복약 전)"; bg = R.drawable.pill_green; fg = 0xFF0C2A20; }
             else if (now >= v.mark && (v.winEnd <= 0 || now < v.winEnd)) { label = "복약 시간 지남"; bg = R.drawable.pill_yellow; fg = 0xFF3A2A08; }
-            else if (now < waitStart && v.afterSkip) { label = "미복약 · 처방 지침 확인"; bg = R.drawable.pill_orange; fg = 0xFF2A1208; }
+            else if (now < waitStart && v.afterSkip) { label = "복약 금지 · 처방 지침 확인"; bg = R.drawable.pill_orange; fg = 0xFF2A1208; }
         }
         v.phase = label; v.phaseBg = bg; v.phaseColor = fg;
     }
 
     static void countdown(View v, long now, String mode) {
-        // 휴식기: 고른 항목과 상관없이 다음 사이클 첫 복약까지
+        // 휴약기: 고른 항목과 상관없이 다음 사이클 첫 복약까지
         if (v.resting && v.mark > now) {
             v.title = "다음 사이클 복약";
             v.big = leftDays(v.mark - now);
             v.bigSuffix = "후";
-            v.caption = v.nextCycle + "C 1D 복약까지";
+            v.caption = "C" + v.nextCycle + " D1 복약까지";
             return;
         }
         if (!"auto".equals(mode) && countMode(v, now, mode)) return;
@@ -339,7 +339,7 @@ public class MedWidgetProvider extends AppWidgetProvider {
         double span = Math.max(1, v.rangeEnd - v.rangeStart);
         java.util.function.LongFunction<Float> X = (ms) -> (float) (x0 + (x1 - x0) * Math.min(1, Math.max(0, (ms - v.rangeStart) / span)));
 
-        // 휴식기: 이번 사이클 전체 (복약 기간 + 휴식 기간)와 오늘 일차
+        // 휴약기: 이번 사이클 전체 (복약 기간 + 휴약 기간)와 오늘 일차
         if (v.resting) {
             Path rc = new Path();
             float rr = (barBot - barTop) / 2;
@@ -358,7 +358,7 @@ public class MedWidgetProvider extends AppWidgetProvider {
             lp.setTextSize(dp(ctx, 12));
             lp.setTextAlign(Paint.Align.CENTER);
             lp.setColor(C_NOW);
-            String label = "지금 " + v.cycle + "C " + ((now - v.cycleStart) / (24 * HOUR) + 1) + "D";
+            String label = "지금 C" + v.cycle + " D" + ((now - v.cycleStart) / (24 * HOUR) + 1);
             c.drawText(label, clampText(lp, label, cx, widthPx), dp(ctx, 36), lp);
             return bmp;
         }
@@ -475,7 +475,7 @@ public class MedWidgetProvider extends AppWidgetProvider {
             rv.setTextColor(R.id.widget_post_label, v.resting ? C_REST_TEXT : C_POST);
             if (v.resting) {
                 rv.setTextViewText(R.id.widget_pre_label, "복약 " + md(v.cycleStart) + "–" + md(v.restStart - 1));
-                rv.setTextViewText(R.id.widget_post_label, "휴식 " + md(v.restStart) + "–" + md(v.restEnd - 1));
+                rv.setTextViewText(R.id.widget_post_label, "휴약 " + md(v.restStart) + "–" + md(v.restEnd - 1));
                 rv.setTextViewText(R.id.widget_win_label, "");
             }
         } else {
