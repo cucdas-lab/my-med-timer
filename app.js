@@ -1,7 +1,7 @@
 import {
   recordDose, applyMissedCycles, adjustTarget, editDoseTime,
   scheduleFor, upcomingAlerts, STATUS, deviationText, dismissTimingNotice, isTargetChangeNotice, doseInputCheck, targetInputCheck, ALERT_KINDS, widgetPayload, isNewerVersion, countdownFor, COUNT_MODES, statusFor,
-  restFor, cycleHistory, setRegimen, regimenPreview, MAX_ON_WEEKS, MAX_OFF_WEEKS,
+  restFor, cycleHistory, historyGroups, setRegimen, regimenPreview, MAX_ON_WEEKS, MAX_OFF_WEEKS,
   setConditions, conditionsCheck, conditionAlerts, conditionRange, defaultConditions,
 } from "./logic.js";
 import { loadState, saveState, loadAlertSettings, saveAlertSettings } from "./storage.js";
@@ -85,60 +85,64 @@ function render() {
   }
   $("adjustAt").value = toInput(s.finalTargetDoseTime);
 
-  const doseById = Object.fromEntries(state.doses.map((d) => [d.id, d]));
-  $("history").innerHTML = "";
-  // 입력 순서가 아니라 시간순(최근이 위)으로 보여준다
-  const cycleTime = (c) => new Date((c.doseId && doseById[c.doseId]?.time) || c.targetTime || c.recordedAt).getTime();
-  const todayKey = new Date().toDateString();
-  const dayLabel = (t) => {
-    const d = new Date(t);
-    const md = `${d.getMonth() + 1}월 ${d.getDate()}일`;
-    return d.toDateString() === todayKey ? `오늘 · ${md}` : md;
-  };
-  // 사이클을 쓰면 날짜 앞에 "1C 3D"를 붙이고, 휴식기를 한 줄로 끼워 넣는다
-  const { labels, rests } = cycleHistory(state);
-  const rows = [
-    ...state.cycles.filter((c) => !c.voided).map((c) => ({ t: cycleTime(c), c })),
-    ...rests.map((r) => ({ t: r.start, r })),
-  ].sort((a, b) => b.t - a.t);
-  rows.forEach(({ c, r }) => {
-    const li = document.createElement("li");
-    if (r) {
-      li.className = "rest-row";
-      const from = new Date(r.start), to = new Date(r.lastDay), md = (d) => `${d.getMonth() + 1}월 ${d.getDate()}일`;
-      li.innerHTML = `<span><span class="cd rest">${r.cycle}C 휴식</span>${md(from)} ~ ${from.getMonth() === to.getMonth() ? `${to.getDate()}일` : md(to)}</span><span>${r.days}일</span>`;
-      $("history").append(li);
-      return;
-    }
-    const dose = c.doseId && doseById[c.doseId];
-    const when = document.createElement("span");
-    when.className = "when";
-    const right = document.createElement("span");
-    right.className = "right";
-    if (c.status === STATUS.TAKEN && dose) {
-      when.textContent = dayLabel(dose.time);
-      right.innerHTML = `<span class="time">${fmtTime(dose.time)}</span><span class="${labels[c.id]?.phase === "rest" ? "rest-tag" : "ok"}">${labels[c.id]?.phase === "rest" ? "휴식기 복약" : dose.editedFrom ? "수정됨" : "완료"}</span>`;
-      const b = document.createElement("button");
-      b.className = "small edit"; b.textContent = "수정";
-      b.onclick = () => openEdit(dose);
-      right.append(b);
-    } else {
-      when.textContent = dayLabel(c.targetTime);
-      right.innerHTML = `<span class="miss">미복약</span><span class="muted">목표 ${fmtTime(c.targetTime)}</span>`;
-    }
-    if (labels[c.id]) {
-      const cd = document.createElement("span");
-      cd.className = `cd ${labels[c.id].phase === "rest" ? "rest" : ""}`;
-      cd.textContent = labels[c.id].text;
-      when.prepend(cd);
-    }
-    li.append(when, right);
-    $("history").append(li);
-  });
-  if (!state.cycles.length) $("history").innerHTML = '<li class="muted">아직 기록이 없어요</li>';
-
+  renderHistory();
   renderChart();
   renderCountdown();
+}
+
+// 복약 기록: 최근 3일은 항상 보이고, 그 아래는 사이클별로 접어 둔다. 시간순(최근이 위)
+const openGroups = new Set();
+function historyRow({ entry: c, dose, label, rest: r }) {
+  const li = document.createElement("li");
+  const md = (d) => `${d.getMonth() + 1}월 ${d.getDate()}일`;
+  if (r) {
+    li.className = "rest-row";
+    const from = new Date(r.start), to = new Date(r.lastDay);
+    li.innerHTML = `<span><span class="cd rest">${r.cycle}C 휴식</span>${md(from)} ~ ${from.getMonth() === to.getMonth() ? `${to.getDate()}일` : md(to)}</span><span>${r.days}일</span>`;
+    return li;
+  }
+  const dayLabel = (t) => { const d = new Date(t); return d.toDateString() === new Date().toDateString() ? `오늘 · ${md(d)}` : md(d); };
+  const when = document.createElement("span");
+  when.className = "when";
+  const right = document.createElement("span");
+  right.className = "right";
+  const resting = label?.phase === "rest";
+  if (c.status === STATUS.TAKEN && dose) {
+    when.textContent = dayLabel(dose.time);
+    right.innerHTML = `<span class="time">${fmtTime(dose.time)}</span><span class="${resting ? "rest-tag" : "ok"}">${resting ? "휴식기 복약" : dose.editedFrom ? "수정됨" : "완료"}</span>`;
+    const b = document.createElement("button");
+    b.className = "small edit"; b.textContent = "수정";
+    b.onclick = () => openEdit(dose);
+    right.append(b);
+  } else {
+    when.textContent = dayLabel(c.targetTime);
+    right.innerHTML = `<span class="miss">미복약</span><span class="muted">목표 ${fmtTime(c.targetTime)}</span>`;
+  }
+  // 사이클을 쓰면 날짜 앞에 "1C 3D"를 붙인다
+  if (label) {
+    const cd = document.createElement("span");
+    cd.className = `cd ${resting ? "rest" : ""}`;
+    cd.textContent = label.text;
+    when.prepend(cd);
+  }
+  li.append(when, right);
+  return li;
+}
+function renderHistory() {
+  const { recent, groups } = historyGroups(state);
+  $("history").replaceChildren(...recent.map(historyRow));
+  if (!recent.length) $("history").innerHTML = `<li class="muted">${groups.length ? "최근 3일 기록이 없어요" : "아직 기록이 없어요"}</li>`;
+  const md = (t) => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()}`; };
+  $("historyGroups").replaceChildren(...groups.map((g) => {
+    const el = document.createElement("details");
+    el.className = "group";
+    el.open = openGroups.has(g.key);
+    el.ontoggle = () => { if (el.open) openGroups.add(g.key); else openGroups.delete(g.key); };
+    const range = g.start ? `${md(g.start)} ~ ${g.ongoing ? "진행 중" : md(g.lastDay)}` : g.key === "old" || g.key === 0 ? "" : "첫 복약 전";
+    el.innerHTML = `<summary><span class="gt">${g.title}</span><span class="gd">${range}</span><span class="gn">복약 ${g.taken} · 미복약 ${g.missed}</span></summary><ul class="list"></ul>`;
+    el.querySelector("ul").append(...g.rows.map(historyRow));
+    return el;
+  }));
 }
 
 // 복약 기록 그래프: 최근 14일 실제 복약 시각 (점과 선, 빈 날은 끊김), 날짜별 목표 시각 (노란 점선), 미복약 (빈 원)

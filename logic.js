@@ -162,18 +162,50 @@ export function restFor(state) {
 // 복약 기록 표기: labels[주기 id] = { text: "1C 3D", phase }, rests = 이미 시작한 휴식기 목록
 export function cycleHistory(state, now = Date.now()) {
   const tl = regimenTimeline(state);
-  const labels = {}, rests = [];
-  if (!tl) return { labels, rests };
+  const labels = {}, rests = [], cycles = [];
+  if (!tl) return { labels, rests, cycles };
   for (const c of state.cycles) {
     const t = c.doseId ? tl.doseDays.get(c.doseId) : c.dayTime ?? c.targetTime;
     const p = t == null ? null : tl.at(ms(t));
-    if (p) labels[c.id] = { text: `${p.cycle}C ${p.day ? `${p.day}D` : "대기"}`, phase: p.phase };
+    if (p) labels[c.id] = { text: `${p.cycle}C ${p.day ? `${p.day}D` : "대기"}`, phase: p.phase, cycle: p.cycle };
   }
   tl.starts.forEach((s, i) => {
+    cycles.push({ cycle: i + 1, start: s, lastDay: addDays(s, tl.len - 1) });
     const start = addDays(s, tl.on);
     if (start <= ms(now)) rests.push({ cycle: i + 1, start, lastDay: addDays(s, tl.len - 1), days: tl.len - tl.on });
   });
-  return { labels, rests };
+  return { labels, rests, cycles };
+}
+
+// 복약 기록 목록: recent = 오늘을 포함한 최근 3일, groups = 접어 두는 묶음 (최근 사이클이 위).
+// 사이클 묶음에는 최근 3일까지 포함한 그 사이클 전체가 들어간다. 사이클을 쓰지 않으면 3일보다 오래된 것을 "이전 기록"으로 묶는다.
+export const RECENT_DAYS = 3;
+export function historyGroups(state, now = Date.now()) {
+  const { labels, rests, cycles } = cycleHistory(state, now);
+  const doses = new Map(state.doses.map((d) => [d.id, d]));
+  const rows = [
+    ...state.cycles.filter((c) => !c.voided).map((c) => {
+      const dose = doses.get(c.doseId) ?? null;
+      return { t: ms(dose?.time ?? c.targetTime ?? c.recordedAt), entry: c, dose, label: labels[c.id] ?? null, cycle: labels[c.id]?.cycle ?? 0 };
+    }),
+    ...rests.map((r) => ({ t: r.start, rest: r, cycle: r.cycle })),
+  ].sort((a, b) => b.t - a.t);
+  const cutoff = addDays(dayStart(ms(now)), 1 - RECENT_DAYS);
+  const isRecent = (r) => (r.rest ? r.rest.lastDay : r.t) >= cutoff;
+  const group = (key, title, list, info) => ({
+    key, title, start: info?.start ?? null, lastDay: info?.lastDay ?? null, ongoing: Boolean(info && ms(now) < addDays(info.lastDay, 1)),
+    taken: list.filter((r) => r.entry?.status === STATUS.TAKEN).length, missed: list.filter((r) => r.entry?.status === STATUS.SKIPPED).length, rows: list,
+  });
+  const groups = [];
+  if (state.regimen.enabled) {
+    for (const n of [...new Set(rows.map((r) => r.cycle))].sort((a, b) => b - a)) {
+      groups.push(group(n, n ? `${n}C` : "1C 이전", rows.filter((r) => r.cycle === n), cycles[n - 1]));
+    }
+  } else {
+    const old = rows.filter((r) => !isRecent(r));
+    if (old.length) groups.push(group("old", "이전 기록", old));
+  }
+  return { recent: rows.filter(isRecent), groups };
 }
 
 // 사이클 설정 변경. 휴식기 날짜에 자동으로 생긴 미복약은 무효 처리하고(이력은 남김), 더는 휴식기가 아니면 되돌린다.

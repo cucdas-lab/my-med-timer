@@ -142,3 +142,11 @@ button.wide { width: 100%; }
 .cond-buttons { display: flex; gap: 8px; }
 .cond-buttons button { flex: 1; }
 .cond-buttons .save { background: var(--primary); color: var(--primary-ink); border: none; font-weight: 800; }
+/* 복약 기록: 최근 3일 + 사이클별 접기 */
+.recent-title { color: var(--muted); font-size: .85rem; margin-top: 14px; }
+.group { border-top: 1px solid var(--line); }
+.group > summary { gap: 10px; padding: 13px 0; }
+.group .gt { font-weight: 800; color: var(--target); }
+.group .gd { font-weight: 400; color: var(--soft); }
+.group .gn { font-weight: 400; color: var(--muted); font-size: .85rem; margin-left: auto; }
+.group .list { margin: 0; }
