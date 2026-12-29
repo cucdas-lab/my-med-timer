@@ -1,6 +1,7 @@
 import {
   recordDose, applyMissedCycles, adjustTarget, editDoseTime,
   scheduleFor, upcomingAlerts, STATUS, deviationText, dismissTimingNotice, isTargetChangeNotice, doseInputCheck, targetInputCheck, ALERT_KINDS, widgetPayload, isNewerVersion, countdownFor, COUNT_MODES, statusFor,
+  restFor, cycleHistory, setRegimen, regimenPreview, MAX_ON_WEEKS, MAX_OFF_WEEKS,
 } from "./logic.js";
 import { loadState, saveState, loadAlertSettings, saveAlertSettings } from "./storage.js";
 import { isNative, nativeSetup, nativePermissionStatus, nativeRequestPermissions, nativeSchedule, nativeNotifyNow, nativeUpdateWidget, nativeAppInfo,
@@ -56,10 +57,13 @@ function timingNoticeText(n) {
 function tick() {
   const next = applyMissedCycles(state);
   if (JSON.stringify(next) !== JSON.stringify(state)) commit(next);
+  else if (renderedDay !== new Date().toDateString()) render(); // 날짜가 바뀌면 "오늘"과 휴식기 표시도 갱신
   else renderCountdown();
 }
+let renderedDay = "";
 
 function render() {
+  renderedDay = new Date().toDateString();
   const s = scheduleFor(state);
   $("target").textContent = fmt(s.finalTargetDoseTime);
   $("adjBadge").hidden = !s.isAdjusted;
@@ -68,9 +72,11 @@ function render() {
   $("basis").textContent = state.nextTargetBaseTime
     ? `${state.previousCycleStatus === STATUS.SKIPPED ? "건너뛴 목표" : "마지막 복약"} ` +
       `${fmt(state.nextTargetBaseTime)} + ${state.nextCycleIntervalHours}시간` +
+      (state.restGap ? `, 휴식기 ${restFor(state).days}일 뒤로` : "") +
       (s.isAdjusted ? ` (기본값 ${fmt(state.defaultTargetDoseTime)})` : "")
     : "첫 복약을 기록하거나 목표시간을 정해주세요";
-  $("skipNotice").hidden = state.previousCycleStatus !== STATUS.SKIPPED;
+  const rest = restFor(state);
+  $("skipNotice").hidden = state.previousCycleStatus !== STATUS.SKIPPED || Boolean(rest && Date.now() >= rest.start);
   $("timingNotice").hidden = !state.timingNotice;
   if (state.timingNotice) {
     $("timingNoticeText").innerHTML = "";
@@ -88,8 +94,21 @@ function render() {
     const md = `${d.getMonth() + 1}월 ${d.getDate()}일`;
     return d.toDateString() === todayKey ? `오늘 · ${md}` : md;
   };
-  [...state.cycles].filter((c) => !c.voided).sort((a, b) => cycleTime(b) - cycleTime(a)).forEach((c) => {
+  // 사이클을 쓰면 날짜 앞에 "1C 3D"를 붙이고, 휴식기를 한 줄로 끼워 넣는다
+  const { labels, rests } = cycleHistory(state);
+  const rows = [
+    ...state.cycles.filter((c) => !c.voided).map((c) => ({ t: cycleTime(c), c })),
+    ...rests.map((r) => ({ t: r.start, r })),
+  ].sort((a, b) => b.t - a.t);
+  rows.forEach(({ c, r }) => {
     const li = document.createElement("li");
+    if (r) {
+      li.className = "rest-row";
+      const from = new Date(r.start), to = new Date(r.lastDay), md = (d) => `${d.getMonth() + 1}월 ${d.getDate()}일`;
+      li.innerHTML = `<span><span class="cd rest">${r.cycle}C 휴식</span>${md(from)} ~ ${from.getMonth() === to.getMonth() ? `${to.getDate()}일` : md(to)}</span><span>${r.days}일</span>`;
+      $("history").append(li);
+      return;
+    }
     const dose = c.doseId && doseById[c.doseId];
     const when = document.createElement("span");
     when.className = "when";
@@ -97,7 +116,7 @@ function render() {
     right.className = "right";
     if (c.status === STATUS.TAKEN && dose) {
       when.textContent = dayLabel(dose.time);
-      right.innerHTML = `<span class="time">${fmtTime(dose.time)}</span><span class="ok">${dose.editedFrom ? "수정됨" : "완료"}</span>`;
+      right.innerHTML = `<span class="time">${fmtTime(dose.time)}</span><span class="${labels[c.id]?.phase === "rest" ? "rest-tag" : "ok"}">${labels[c.id]?.phase === "rest" ? "휴식기 복약" : dose.editedFrom ? "수정됨" : "완료"}</span>`;
       const b = document.createElement("button");
       b.className = "small edit"; b.textContent = "수정";
       b.onclick = () => openEdit(dose);
@@ -105,6 +124,12 @@ function render() {
     } else {
       when.textContent = dayLabel(c.targetTime);
       right.innerHTML = `<span class="miss">미복약</span><span class="muted">목표 ${fmtTime(c.targetTime)}</span>`;
+    }
+    if (labels[c.id]) {
+      const cd = document.createElement("span");
+      cd.className = `cd ${labels[c.id].phase === "rest" ? "rest" : ""}`;
+      cd.textContent = labels[c.id].text;
+      when.prepend(cd);
     }
     li.append(when, right);
     $("history").append(li);
@@ -155,6 +180,14 @@ function renderChart() {
   const step = span > 720 ? 180 : span > 360 ? 120 : span > 180 ? 60 : span > 90 ? 30 : 15;
   const hm = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
   let svg = "";
+  // 휴식기 구간
+  for (const r of cycleHistory(state).rests) {
+    const inRest = days.map((d, i) => [d.getTime(), i]).filter(([t]) => t >= r.start && t <= r.lastDay).map(([, i]) => i);
+    if (!inRest.length) continue;
+    const w = (W - L - R) / CHART_DAYS, x0 = L + inRest[0] * w, x1 = L + (inRest.at(-1) + 1) * w;
+    svg += `<rect x="${x0}" y="${T}" width="${x1 - x0}" height="${H - T - B}" class="rest-band"/>`;
+    if (inRest.length > 1) svg += `<text x="${(x0 + x1) / 2}" y="${T + 12}" class="rest-text" text-anchor="middle">휴식기</text>`;
+  }
   for (let m = Math.ceil(lo / step) * step; m <= hi; m += step) {
     svg += `<line x1="${L}" x2="${W - R}" y1="${y(m)}" y2="${y(m)}" class="grid"/>`;
     svg += `<text x="${L - 6}" y="${y(m) + 3.5}" class="axis" text-anchor="end">${hm(m)}</text>`;
@@ -195,10 +228,12 @@ function renderChart() {
 }
 
 // 위쪽 타이머 카드: 남은 시간 큰 숫자, 막대 (복약 전 금식, 목표, 복약 후 금식, 지금)
-function bigDuration(ms) {
+function bigDuration(ms, byDay = false) {
   const m = Math.max(0, Math.ceil(ms / 60000));
   const h = Math.floor(m / 60), r = m % 60;
+  const days = Math.floor(h / 24);
   const part = (n, u) => `<span class="num">${n}</span><span class="unit">${u}</span>`;
+  if (byDay && days) return part(days, "일") + (h % 24 ? part(h % 24, "시간") : "");
   return h ? part(h, "시간") + (r ? part(r, "분") : "") : part(r, "분");
 }
 const COUNT_MODE_KEY = "myMedTimer.countMode";
@@ -217,7 +252,7 @@ function renderCountModes() {
     };
   });
 }
-const STATUS_PILL = { wait: "", pre: "fasting", late: "window", post: "post", miss: "warn", end: "" };
+const STATUS_PILL = { wait: "", pre: "fasting", late: "window", post: "post", rest: "rest", prep: "", miss: "warn", end: "" };
 const AFTER = `<span class="unit">후</span>`, UNTIL = `<span class="unit">까지</span>`;
 function renderHero() {
   const now = Date.now();
@@ -235,12 +270,12 @@ function renderHero() {
       markLabel: `${fmtTime(last)} 복약` };
   } else if (s.finalTargetDoseTime) {
     const target = t(s.finalTargetDoseTime), pre = t(s.fastingStart), we = t(s.windowEnd);
-    v = { pre, mark: target, post: target + H, taken: false, win: [t(s.windowStart), we], markLabel: `${fmtTime(target)} 목표` };
+    v = { pre, mark: target, post: target + H, taken: false, rest: restFor(state), win: [t(s.windowStart), we], markLabel: `${fmtTime(target)} 목표` };
   }
   if (!v) {
     $("heroTitle").textContent = "다음 목표 복약시간";
     $("heroBig").innerHTML = "-";
-    $("countModes").hidden = true;
+    $("countModes").hidden = true; $("cycleBar").hidden = true;
     $("heroCaption").textContent = "첫 복약을 기록하거나 목표 복약시간을 설정해 주세요";
     $("phasePill").textContent = "기록 없음"; $("phasePill").className = "pill";
     $("timeline").hidden = true; $("timelineLegend").hidden = true;
@@ -248,16 +283,20 @@ function renderHero() {
   }
   // 큰 숫자: 자동(금식 시작 → 복약 → 금식 종료) 또는 고른 항목
   const c = countdownFor({ fastingStart: v.pre, windowStart: v.win?.[0] ?? null, windowEnd: v.win?.[1] ?? null,
-    target: v.mark, postEnd: v.post, taken: v.taken }, now, countMode);
+    target: v.mark, postEnd: v.post, taken: v.taken, rest: v.rest }, now, countMode);
   $("heroTitle").textContent = c ? c.title : "복약 기록";
-  $("heroBig").innerHTML = c ? bigDuration(c.at - now) + (c.suffix === "까지" ? UNTIL : AFTER) : "-";
+  $("heroBig").innerHTML = c ? bigDuration(c.at - now, c.key === "cycle") + (c.suffix === "까지" ? UNTIL : AFTER) : "-";
   $("heroCaption").innerHTML = c ? `<b>${fmtTime(c.at)}</b>${COUNT_CAPTION[c.key]}` : "";
-  renderCountModes();
+  const resting = c?.key === "cycle";
+  if (resting) $("heroCaption").innerHTML = `<b>${fmt(c.at)}</b> ${v.rest.nextCycle}C 1D 복약`;
+  if (resting) $("countModes").hidden = true; else renderCountModes();
   // 오른쪽 위 상태 (위젯과 같은 문구)
-  const st = statusFor({ target: v.mark, fastingStart: v.pre, windowEnd: v.win?.[1] ?? null, postEnd: v.post, taken: v.taken,
+  const st = statusFor({ target: v.mark, fastingStart: v.pre, windowEnd: v.win?.[1] ?? null, postEnd: v.post, taken: v.taken, rest: v.rest,
     afterSkip: state.previousCycleStatus === STATUS.SKIPPED }, now);
   $("phasePill").textContent = st.label;
   $("phasePill").className = `pill ${STATUS_PILL[st.key]}`;
+  $("cycleBar").hidden = !resting;
+  if (resting) { renderCycleBar(v.rest, now); $("timeline").hidden = true; $("timelineLegend").hidden = true; return; }
   // 복약 가능시간(투명한 노란 띠)까지 다 보이도록 범위를 잡는다
   const start = Math.min(v.pre, v.win?.[0] ?? v.pre) - 30 * 60e3, end = Math.max(v.post, v.win?.[1] ?? v.post) + 30 * 60e3;
   const pct = (ms) => Math.min(100, Math.max(0, ((ms - start) / (end - start)) * 100));
@@ -279,6 +318,18 @@ function renderHero() {
   $("timeline").hidden = false; $("timelineLegend").hidden = false;
   $("winLegend").hidden = !v.win;
   if (v.win) $("winLegend").innerHTML = `<i class="dot win"></i>복약 가능 ${fmtTime(v.win[0])}–${fmtTime(v.win[1])}`;
+}
+
+// 휴식기: 이번 사이클 전체(복약 + 휴식) 막대와 오늘 일차
+function renderCycleBar(r, now) {
+  const DAY = 86400e3, md = (t) => new Date(t).toLocaleDateString("ko-KR", { month: "numeric", day: "numeric" }).replace(/\. /, "/").replace(/\.$/, "");
+  const pct = Math.min(100, ((now - r.cycleStart) / (r.end - r.cycleStart)) * 100);
+  const on = (r.onDays / (r.onDays + r.days)) * 100;
+  $("cycleBar").innerHTML =
+    `<div class="cycle-strip"><div class="bar"><div class="on" style="width:${on}%"></div><div class="off" style="width:${100 - on}%"></div></div>` +
+    `<div class="n" style="left:${pct}%"></div><span class="nl" style="left:${Math.min(88, Math.max(12, pct))}%">지금 ${r.cycle}C ${Math.floor((now - r.cycleStart) / DAY) + 1}D</span></div>` +
+    `<div class="cycle-ends"><span>복약 ${md(r.cycleStart)}–${md(r.start - DAY / 2)}</span><span class="off">휴식 ${md(r.start)}–${md(r.end - DAY / 2)}</span></div>` +
+    `<div class="muted cycle-preview">복약 준비 시작: ${fmt(r.prepStart)}</div>`;
 }
 
 function renderCountdown() {
@@ -402,6 +453,39 @@ $("adjustBtn").onclick = () => {
 $("resetAdjustBtn").onclick = () => {
   if (state.adjustedTargetDoseTime) commit(adjustTarget(state, null));
   $("adjustDetails").open = false;
+};
+// 복약 사이클 설정: 저장을 눌러야 적용된다
+const DATE = (t) => new Date(t).toLocaleDateString("ko-KR", { month: "numeric", day: "numeric", weekday: "short" });
+const cycleForm = () => ({ enabled: $("cycleOn").checked, onWeeks: Number($("cycleOnWeeks").value), offWeeks: Number($("cycleOffWeeks").value), startDate: $("cycleStart").value || null });
+function renderCyclePreview() {
+  const f = cycleForm(), p = f.enabled ? regimenPreview(f) : null;
+  $("cyclePreview").innerHTML = !f.enabled ? "사이클을 쓰지 않으면 휴식기 없이 24시간마다 계산해요."
+    : !p ? "1C 1D 날짜를 입력해 주세요."
+    : `1C 복약 ${DATE(p.onStart)} ~ ${DATE(p.onEnd)}<br>1C 휴식 ${DATE(p.offStart)} ~ ${DATE(p.offEnd)}<br>2C 1D ${DATE(p.next)}`;
+}
+function renderCycleSettings() {
+  const options = (max) => [...Array(max)].map((_, i) => `<option value="${i + 1}">${i + 1}주</option>`).join("");
+  $("cycleOnWeeks").innerHTML = options(MAX_ON_WEEKS);
+  $("cycleOffWeeks").innerHTML = options(MAX_OFF_WEEKS);
+  const r = state.regimen;
+  $("cycleOn").checked = r.enabled;
+  $("cycleOnWeeks").value = String(r.onWeeks);
+  $("cycleOffWeeks").value = String(r.offWeeks);
+  // 처음에는 가장 오래된 복약일(없으면 오늘)을 채워 둔다
+  const first = state.doses.reduce((a, d) => (a == null || d.time < a ? d.time : a), null);
+  $("cycleStart").value = r.startDate ?? toInput(first).slice(0, 10);
+  renderCyclePreview();
+}
+["cycleOn", "cycleOnWeeks", "cycleOffWeeks", "cycleStart"].forEach((id) => { $(id).onchange = renderCyclePreview; });
+$("cycleSettings").ontoggle = () => { if ($("cycleSettings").open) renderCycleSettings(); };
+$("cycleSave").onclick = () => {
+  const f = cycleForm();
+  if (f.enabled && !regimenPreview(f)) return alert("1C 1D 날짜를 입력해 주세요.");
+  const rest = restFor(state);
+  if (rest && Date.now() >= rest.start && !f.enabled &&
+    !confirm("지금은 휴식기예요. 사이클을 끄면 지난 휴식기 날짜가 미복약으로 기록되고 24시간 주기로 돌아가요.\n\n그래도 끌까요?")) return;
+  commit(applyMissedCycles(setRegimen(state, f)));
+  $("cycleSettings").open = false;
 };
 // 알림 설정: 종류별 켜기/끄기, 금식 시작 미리 알림
 function renderAlertSettings() {
