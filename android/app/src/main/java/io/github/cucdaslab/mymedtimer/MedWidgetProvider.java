@@ -220,7 +220,7 @@ public class MedWidgetProvider extends AppWidgetProvider {
         if (v.taken && now < v.postEnd) {
             label = "금식 중 (복약 완료)"; bg = R.drawable.pill_blue; fg = 0xFF0D1D36;
         } else if (!v.taken && v.mark > 0) {
-            long waitStart = v.mark - 4 * HOUR;
+            long waitStart = v.preStart - 2 * HOUR;
             if (v.restStart > 0 && now >= v.restStart && now < v.prepStart) {
                 label = "휴식기 " + ((now - v.restStart) / (24 * HOUR) + 1) + "일차 / " + v.restDays + "일"; bg = R.drawable.pill_rest; fg = 0xFFDFE5FF;
             }
@@ -306,7 +306,7 @@ public class MedWidgetProvider extends AppWidgetProvider {
             status(v, now);
             v.hasBar = v.preStart > 0 && v.mark > 0;
             // 다음 단계 경계: 금식 시작 → 복약 시간 → (금식 종료 / 복약 가능시간 끝)
-            long[] bounds = v.taken ? new long[]{v.postEnd} : new long[]{v.mark - 4 * HOUR, v.preStart, v.winStart, v.mark, v.winEnd, v.restStart, v.prepStart};
+            long[] bounds = v.taken ? new long[]{v.postEnd} : new long[]{v.preStart - 2 * HOUR, v.preStart, v.winStart, v.mark, v.winEnd, v.restStart, v.prepStart};
             for (long b : bounds) if (b > now && (v.nextChange < 0 || b < v.nextChange)) v.nextChange = b;
             long half = HOUR / 2;
             v.rangeStart = (v.winStart > 0 ? Math.min(v.preStart, v.winStart) : v.preStart) - half;
@@ -468,8 +468,8 @@ public class MedWidgetProvider extends AppWidgetProvider {
             rv.setImageViewBitmap(R.id.widget_bar, drawBar(ctx, v, now, wPx));
             rv.setViewVisibility(R.id.widget_bar, android.view.View.VISIBLE);
             rv.setViewVisibility(R.id.widget_legend, android.view.View.VISIBLE);
-            rv.setTextViewText(R.id.widget_pre_label, "복약 전 금식 " + range(v.preStart, v.mark));
-            rv.setTextViewText(R.id.widget_post_label, "복약 후 금식 " + range(v.mark, v.postEnd));
+            rv.setTextViewText(R.id.widget_pre_label, v.preStart < v.mark ? "복약 전 금식 " + range(v.preStart, v.mark) : "");
+            rv.setTextViewText(R.id.widget_post_label, v.mark < v.postEnd ? "복약 후 금식 " + range(v.mark, v.postEnd) : "");
             rv.setTextViewText(R.id.widget_win_label, v.winStart > 0 && v.winEnd > v.winStart ? "복약 가능 " + range(v.winStart, v.winEnd) : "");
             rv.setTextColor(R.id.widget_post_label, v.resting ? C_REST_TEXT : C_POST);
             if (v.resting) {

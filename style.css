@@ -133,3 +133,12 @@ button.wide { width: 100%; }
 .list .rest-tag { font-weight: 700; font-size: .85rem; }
 .chart .rest-band { fill: var(--rest-bar); opacity: .28; }
 .chart .rest-text { fill: var(--rest); font-size: 10px; }
+/* 복약 조건 설정 */
+.row small { display: block; color: var(--muted); font-size: .8rem; margin-top: 3px; }
+.cond { display: flex; gap: 6px; flex: none; font-weight: 800; color: var(--target); }
+.cond select { font-weight: 700; padding: 7px 8px; }
+.cond-alerts { margin-top: 12px; font-size: .88rem; color: var(--soft); line-height: 1.75; }
+.cond-alerts b { display: inline-block; min-width: 3.4rem; color: var(--target); }
+.cond-buttons { display: flex; gap: 8px; }
+.cond-buttons button { flex: 1; }
+.cond-buttons .save { background: var(--primary); color: var(--primary-ink); border: none; font-weight: 800; }

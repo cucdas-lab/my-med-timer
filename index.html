@@ -78,6 +78,19 @@
   </section>
 
   <section class="panel">
+    <details id="condSettings">
+      <summary>복약 조건 설정</summary>
+      <label class="row"><span><span id="condLockText">조건 고정</span><small id="condLockHelp"></small></span><input type="checkbox" id="condLock"></label>
+      <div class="row"><span>복약 간격<small>직전 복약시간 기준</small></span><span class="cond" id="condInterval"></span></div>
+      <div class="row"><span>복약 가능시간<small>기본 목표시간 기준</small></span><span class="cond" id="condWindow"></span></div>
+      <div class="row"><span>복약 전 금식<small>목표 복약시간 기준</small></span><span class="cond" id="condFastBefore"></span></div>
+      <div class="row"><span>복약 후 금식<small>실제 복약시간 기준</small></span><span class="cond" id="condFastAfter"></span></div>
+      <div id="condAlerts" class="cond-alerts"></div>
+      <div id="condButtons" class="cond-buttons"><button id="condReset">기본값으로</button><button id="condSave" class="save">저장하고 고정</button></div>
+    </details>
+  </section>
+
+  <section class="panel">
     <details id="cycleSettings">
       <summary>복약 사이클 설정</summary>
       <label class="row">사이클 사용 <input type="checkbox" id="cycleOn"></label>
@@ -107,7 +120,7 @@
   </section>
 
   <p class="disclaimer">
-    24시간 주기 계산은 사용자가 정한 일정 관리 규칙이며 의학적 복약 지침이 아닙니다.
+    복약 주기 계산은 사용자가 정한 일정 관리 규칙이며 의학적 복약 지침이 아닙니다.
     복약은 직접 기록할 때만 저장되고, 기록은 이 휴대폰 안에만 보관됩니다.
   </p>
 </main>
