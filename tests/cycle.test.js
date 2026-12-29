@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   emptyState, normalizeState, recordDose, applyMissedCycles, adjustTarget, editDoseTime, setRegimen, normalizeRegimen, regimenPreview,
-  cycleHistory, restFor, scheduleFor, upcomingAlerts, widgetPayload, statusFor, countdownFor, doseInputCheck, targetInputCheck, STATUS,
+  cycleHistory, historyGroups, restFor, scheduleFor, upcomingAlerts, widgetPayload, statusFor, countdownFor, doseInputCheck, targetInputCheck, STATUS,
 } from "../logic.js";
 
 // 2027년 한국시간
@@ -25,7 +25,7 @@ test("사이클을 켜지 않으면 기존과 같이 동작한다", () => {
   const s = run(4, 17, { state: emptyState() });
   assert.equal(s.finalTargetDoseTime, kst("01-18T09:00"));
   assert.equal(restFor(s), null);
-  assert.deepEqual(cycleHistory(s), { labels: {}, rests: [] });
+  assert.deepEqual(cycleHistory(s), { labels: {}, rests: [], cycles: [] });
   assert.equal(widgetPayload(s).cycles[0].rest, null);
 });
 
@@ -172,4 +172,25 @@ test("복약시간 수정 후에도 휴식기 계산이 유지된다", () => {
   const s = run(4, 17);
   const e = editDoseTime(s, s.doses.at(-1).id, kst("01-17T10:00"), at("01-17T11:00"));
   assert.equal(e.finalTargetDoseTime, kst("01-25T10:00"));
+});
+
+test("복약 기록 묶음: 최근 3일(오늘 포함) + 사이클별, 사이클을 끄면 이전 기록", () => {
+  const s = run(25, 28, { state: run(4, 17, { skip: [16] }) });
+  const h = historyGroups(s, at("01-28T14:00"));
+  assert.deepEqual(h.recent.map((r) => r.label.text), ["2C 4D", "2C 3D", "2C 2D"]);
+  assert.deepEqual(h.groups.map((g) => [g.title, g.ongoing, g.taken, g.missed, g.rows.length]), [["2C", true, 4, 0, 4], ["1C", false, 13, 1, 15]]);
+  assert.equal(h.groups[1].rows[0].rest.days, 7);
+  assert.deepEqual([h.groups[1].start, h.groups[1].lastDay], [at("01-04T00:00"), at("01-24T00:00")]);
+  // 휴식기에는 최근 3일에 휴식기 줄이 보인다
+  assert.deepEqual(historyGroups(run(4, 17), at("01-22T10:00")).recent.map((r) => Boolean(r.rest)), [true]);
+  // 다음 사이클 첫 복약 전
+  const wait = historyGroups(applyMissedCycles(run(4, 17), at("01-25T14:00")), at("01-25T14:00")).groups[0];
+  assert.deepEqual([wait.title, wait.start, wait.missed], ["2C", null, 1]);
+  // 1C 시작 전 기록
+  const early = historyGroups(setRegimen(s, { ...REG, startDate: "2027-01-06" }, at("01-28T14:00")), at("01-28T14:00")).groups.at(-1);
+  assert.deepEqual([early.title, early.taken], ["1C 이전", 2]);
+  // 사이클을 쓰지 않음: 최근 3일보다 오래된 것만
+  const off = historyGroups(run(4, 10, { state: emptyState() }), at("01-10T14:00"));
+  assert.deepEqual([off.recent.length, off.groups.length, off.groups[0].title, off.groups[0].rows.length], [3, 1, "이전 기록", 4]);
+  assert.deepEqual(historyGroups(emptyState()), { recent: [], groups: [] });
 });

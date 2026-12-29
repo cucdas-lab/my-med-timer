@@ -1,7 +1,8 @@
 import {
   recordDose, applyMissedCycles, adjustTarget, editDoseTime,
   scheduleFor, upcomingAlerts, STATUS, deviationText, dismissTimingNotice, isTargetChangeNotice, doseInputCheck, targetInputCheck, ALERT_KINDS, widgetPayload, isNewerVersion, countdownFor, COUNT_MODES, statusFor,
-  restFor, cycleHistory, setRegimen, regimenPreview, MAX_ON_WEEKS, MAX_OFF_WEEKS,
+  restFor, cycleHistory, historyGroups, setRegimen, regimenPreview, MAX_ON_WEEKS, MAX_OFF_WEEKS,
+  setConditions, conditionsCheck, conditionAlerts, conditionRange, defaultConditions,
 } from "./logic.js";
 import { loadState, saveState, loadAlertSettings, saveAlertSettings } from "./storage.js";
 import { isNative, nativeSetup, nativePermissionStatus, nativeRequestPermissions, nativeSchedule, nativeNotifyNow, nativeUpdateWidget, nativeAppInfo,
@@ -84,60 +85,64 @@ function render() {
   }
   $("adjustAt").value = toInput(s.finalTargetDoseTime);
 
-  const doseById = Object.fromEntries(state.doses.map((d) => [d.id, d]));
-  $("history").innerHTML = "";
-  // 입력 순서가 아니라 시간순(최근이 위)으로 보여준다
-  const cycleTime = (c) => new Date((c.doseId && doseById[c.doseId]?.time) || c.targetTime || c.recordedAt).getTime();
-  const todayKey = new Date().toDateString();
-  const dayLabel = (t) => {
-    const d = new Date(t);
-    const md = `${d.getMonth() + 1}월 ${d.getDate()}일`;
-    return d.toDateString() === todayKey ? `오늘 · ${md}` : md;
-  };
-  // 사이클을 쓰면 날짜 앞에 "1C 3D"를 붙이고, 휴식기를 한 줄로 끼워 넣는다
-  const { labels, rests } = cycleHistory(state);
-  const rows = [
-    ...state.cycles.filter((c) => !c.voided).map((c) => ({ t: cycleTime(c), c })),
-    ...rests.map((r) => ({ t: r.start, r })),
-  ].sort((a, b) => b.t - a.t);
-  rows.forEach(({ c, r }) => {
-    const li = document.createElement("li");
-    if (r) {
-      li.className = "rest-row";
-      const from = new Date(r.start), to = new Date(r.lastDay), md = (d) => `${d.getMonth() + 1}월 ${d.getDate()}일`;
-      li.innerHTML = `<span><span class="cd rest">${r.cycle}C 휴식</span>${md(from)} ~ ${from.getMonth() === to.getMonth() ? `${to.getDate()}일` : md(to)}</span><span>${r.days}일</span>`;
-      $("history").append(li);
-      return;
-    }
-    const dose = c.doseId && doseById[c.doseId];
-    const when = document.createElement("span");
-    when.className = "when";
-    const right = document.createElement("span");
-    right.className = "right";
-    if (c.status === STATUS.TAKEN && dose) {
-      when.textContent = dayLabel(dose.time);
-      right.innerHTML = `<span class="time">${fmtTime(dose.time)}</span><span class="${labels[c.id]?.phase === "rest" ? "rest-tag" : "ok"}">${labels[c.id]?.phase === "rest" ? "휴식기 복약" : dose.editedFrom ? "수정됨" : "완료"}</span>`;
-      const b = document.createElement("button");
-      b.className = "small edit"; b.textContent = "수정";
-      b.onclick = () => openEdit(dose);
-      right.append(b);
-    } else {
-      when.textContent = dayLabel(c.targetTime);
-      right.innerHTML = `<span class="miss">미복약</span><span class="muted">목표 ${fmtTime(c.targetTime)}</span>`;
-    }
-    if (labels[c.id]) {
-      const cd = document.createElement("span");
-      cd.className = `cd ${labels[c.id].phase === "rest" ? "rest" : ""}`;
-      cd.textContent = labels[c.id].text;
-      when.prepend(cd);
-    }
-    li.append(when, right);
-    $("history").append(li);
-  });
-  if (!state.cycles.length) $("history").innerHTML = '<li class="muted">아직 기록이 없어요</li>';
-
+  renderHistory();
   renderChart();
   renderCountdown();
+}
+
+// 복약 기록: 최근 3일은 항상 보이고, 그 아래는 사이클별로 접어 둔다. 시간순(최근이 위)
+const openGroups = new Set();
+function historyRow({ entry: c, dose, label, rest: r }) {
+  const li = document.createElement("li");
+  const md = (d) => `${d.getMonth() + 1}월 ${d.getDate()}일`;
+  if (r) {
+    li.className = "rest-row";
+    const from = new Date(r.start), to = new Date(r.lastDay);
+    li.innerHTML = `<span><span class="cd rest">${r.cycle}C 휴식</span>${md(from)} ~ ${from.getMonth() === to.getMonth() ? `${to.getDate()}일` : md(to)}</span><span>${r.days}일</span>`;
+    return li;
+  }
+  const dayLabel = (t) => { const d = new Date(t); return d.toDateString() === new Date().toDateString() ? `오늘 · ${md(d)}` : md(d); };
+  const when = document.createElement("span");
+  when.className = "when";
+  const right = document.createElement("span");
+  right.className = "right";
+  const resting = label?.phase === "rest";
+  if (c.status === STATUS.TAKEN && dose) {
+    when.textContent = dayLabel(dose.time);
+    right.innerHTML = `<span class="time">${fmtTime(dose.time)}</span><span class="${resting ? "rest-tag" : "ok"}">${resting ? "휴식기 복약" : dose.editedFrom ? "수정됨" : "완료"}</span>`;
+    const b = document.createElement("button");
+    b.className = "small edit"; b.textContent = "수정";
+    b.onclick = () => openEdit(dose);
+    right.append(b);
+  } else {
+    when.textContent = dayLabel(c.targetTime);
+    right.innerHTML = `<span class="miss">미복약</span><span class="muted">목표 ${fmtTime(c.targetTime)}</span>`;
+  }
+  // 사이클을 쓰면 날짜 앞에 "1C 3D"를 붙인다
+  if (label) {
+    const cd = document.createElement("span");
+    cd.className = `cd ${resting ? "rest" : ""}`;
+    cd.textContent = label.text;
+    when.prepend(cd);
+  }
+  li.append(when, right);
+  return li;
+}
+function renderHistory() {
+  const { recent, groups } = historyGroups(state);
+  $("history").replaceChildren(...recent.map(historyRow));
+  if (!recent.length) $("history").innerHTML = `<li class="muted">${groups.length ? "최근 3일 기록이 없어요" : "아직 기록이 없어요"}</li>`;
+  const md = (t) => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()}`; };
+  $("historyGroups").replaceChildren(...groups.map((g) => {
+    const el = document.createElement("details");
+    el.className = "group";
+    el.open = openGroups.has(g.key);
+    el.ontoggle = () => { if (el.open) openGroups.add(g.key); else openGroups.delete(g.key); };
+    const range = g.start ? `${md(g.start)} ~ ${g.ongoing ? "진행 중" : md(g.lastDay)}` : g.key === "old" || g.key === 0 ? "" : "첫 복약 전";
+    el.innerHTML = `<summary><span class="gt">${g.title}</span><span class="gd">${range}</span><span class="gn">복약 ${g.taken} · 미복약 ${g.missed}</span></summary><ul class="list"></ul>`;
+    el.querySelector("ul").append(...g.rows.map(historyRow));
+    return el;
+  }));
 }
 
 // 복약 기록 그래프: 최근 14일 실제 복약 시각 (점과 선, 빈 날은 끊김), 날짜별 목표 시각 (노란 점선), 미복약 (빈 원)
@@ -257,20 +262,21 @@ const AFTER = `<span class="unit">후</span>`, UNTIL = `<span class="unit">까�
 function renderHero() {
   const now = Date.now();
   const H = 3600e3;
+  const cond = state.conditions, PRE = cond.fastBeforeHours * H, POST = cond.fastAfterHours * H;
   const s = scheduleFor(state);
   const t = (v) => (v ? new Date(v).getTime() : null);
   const last = t(state.lastActualDoseTime);
   let v = null;
-  if (last && now < last + H) {
+  if (last && now < last + POST) {
     const dose = state.doses.find((d) => d.time === state.lastActualDoseTime);
     const cyc = dose && state.cycles.find((c) => c.doseId === dose.id && !c.voided);
-    const pre = (t(cyc?.targetTime) ?? last) - 2 * H;
+    const pre = (t(cyc?.targetTime) ?? last) - PRE;
     const tg = t(cyc?.targetTime);
-    v = { pre, mark: last, post: last + H, taken: true, win: cyc?.windowStart ? [t(cyc.windowStart), t(cyc.windowEnd)] : tg ? [tg - 2 * H, tg + 4 * H] : null,
+    v = { pre, mark: last, post: last + POST, taken: true, win: cyc?.windowStart ? [t(cyc.windowStart), t(cyc.windowEnd)] : tg ? [tg - cond.windowBeforeHours * H, tg + cond.windowAfterHours * H] : null,
       markLabel: `${fmtTime(last)} 복약` };
   } else if (s.finalTargetDoseTime) {
     const target = t(s.finalTargetDoseTime), pre = t(s.fastingStart), we = t(s.windowEnd);
-    v = { pre, mark: target, post: target + H, taken: false, rest: restFor(state), win: [t(s.windowStart), we], markLabel: `${fmtTime(target)} 목표` };
+    v = { pre, mark: target, post: target + POST, taken: false, rest: restFor(state), win: [t(s.windowStart), we], markLabel: `${fmtTime(target)} 목표` };
   }
   if (!v) {
     $("heroTitle").textContent = "다음 목표 복약시간";
@@ -454,12 +460,63 @@ $("resetAdjustBtn").onclick = () => {
   if (state.adjustedTargetDoseTime) commit(adjustTarget(state, null));
   $("adjustDetails").open = false;
 };
+// 복약 조건 설정: 고정(잠금) 중에는 값만 보여주고, 고정을 풀어야 바꿀 수 있다
+const COND_FIELDS = [["condInterval", "intervalHours", ""], ["condWindow", "windowBeforeHours", "-"], ["condWindow", "windowAfterHours", "+"],
+  ["condFastBefore", "fastBeforeHours", "-"], ["condFastAfter", "fastAfterHours", "+"]];
+const condForm = () => Object.fromEntries(COND_FIELDS.map(([, k]) => [k, Number($(`cond_${k}`).value)]));
+const condHours = (sign, n) => `${n ? sign : ""}${n}시간`;
+function renderConditions(values = state.conditions) {
+  const locked = state.conditions.locked;
+  $("condLock").checked = locked;
+  $("condLockText").textContent = locked ? "🔒 조건 고정" : "조건 고정";
+  $("condLockHelp").textContent = locked ? "고정 중에는 값을 바꿀 수 없어요" : "켜면 지금 고른 값으로 저장하고 잠가요";
+  $("condButtons").hidden = locked;
+  if (locked) {
+    $("condInterval").textContent = `${values.intervalHours}시간`;
+    $("condWindow").textContent = `${condHours("-", values.windowBeforeHours)} ~ ${condHours("+", values.windowAfterHours)}`;
+    $("condFastBefore").textContent = values.fastBeforeHours ? `-${values.fastBeforeHours}시간부터` : "없음";
+    $("condFastAfter").textContent = values.fastAfterHours ? `+${values.fastAfterHours}시간까지` : "없음";
+  } else {
+    COND_FIELDS.forEach(([box]) => { $(box).innerHTML = ""; });
+    COND_FIELDS.forEach(([box, k, sign]) => {
+      const sel = document.createElement("select"), [min, max] = conditionRange(k);
+      sel.id = `cond_${k}`;
+      for (let n = min; n <= max; n++) sel.add(new Option(condHours(sign, n), n));
+      sel.value = String(values[k]);
+      sel.onchange = () => renderConditionAlerts(condForm());
+      $(box).append(sel);
+    });
+  }
+  renderConditionAlerts(values);
+}
+// 이 조건이면 언제 알림이 울리는지 (알림 설정에서 끈 것은 빠진다)
+function renderConditionAlerts(values) {
+  const target = state.finalTargetDoseTime ?? new Date().setHours(9, 0, 0, 0);
+  const rows = conditionAlerts(values, alertSettings, target).map((a) =>
+    `<b>${fmtTime(a.at)}</b> ${a.title}${a.together ? " · 복약 가능시간 시작" : ""}${a.key === "postFastEnd" ? ` (${fmtTime(target)} 복약 시)` : ""}`);
+  $("condAlerts").innerHTML = `목표 ${fmtTime(target)}일 때 알림<br>` + (rows.length ? rows.join("<br>") : "켜진 알림이 없어요");
+}
+function saveConditions() {
+  const next = { ...condForm(), locked: true };
+  if (!confirmInput(conditionsCheck(state, next))) return false;
+  commit(applyMissedCycles(setConditions(state, next)));
+  renderConditions();
+  return true;
+}
+$("condSettings").ontoggle = () => { if ($("condSettings").open) renderConditions(); };
+$("condLock").onchange = () => {
+  if ($("condLock").checked) { if (!saveConditions()) $("condLock").checked = false; return; }
+  if (confirm("고정을 풀까요? 값을 바꾸면 다음 일정과 알림이 새 값으로 다시 계산돼요.")) commit(setConditions(state, { ...state.conditions, locked: false }));
+  renderConditions();
+};
+$("condReset").onclick = () => renderConditions({ ...defaultConditions(), locked: false });
+$("condSave").onclick = saveConditions;
 // 복약 사이클 설정: 저장을 눌러야 적용된다
 const DATE = (t) => new Date(t).toLocaleDateString("ko-KR", { month: "numeric", day: "numeric", weekday: "short" });
 const cycleForm = () => ({ enabled: $("cycleOn").checked, onWeeks: Number($("cycleOnWeeks").value), offWeeks: Number($("cycleOffWeeks").value), startDate: $("cycleStart").value || null });
 function renderCyclePreview() {
   const f = cycleForm(), p = f.enabled ? regimenPreview(f) : null;
-  $("cyclePreview").innerHTML = !f.enabled ? "사이클을 쓰지 않으면 휴식기 없이 24시간마다 계산해요."
+  $("cyclePreview").innerHTML = !f.enabled ? "사이클을 쓰지 않으면 휴식기 없이 복약 간격대로 계산해요."
     : !p ? "1C 1D 날짜를 입력해 주세요."
     : `1C 복약 ${DATE(p.onStart)} ~ ${DATE(p.onEnd)}<br>1C 휴식 ${DATE(p.offStart)} ~ ${DATE(p.offEnd)}<br>2C 1D ${DATE(p.next)}`;
 }
@@ -483,7 +540,7 @@ $("cycleSave").onclick = () => {
   if (f.enabled && !regimenPreview(f)) return alert("1C 1D 날짜를 입력해 주세요.");
   const rest = restFor(state);
   if (rest && Date.now() >= rest.start && !f.enabled &&
-    !confirm("지금은 휴식기예요. 사이클을 끄면 지난 휴식기 날짜가 미복약으로 기록되고 24시간 주기로 돌아가요.\n\n그래도 끌까요?")) return;
+    !confirm("지금은 휴식기예요. 사이클을 끄면 지난 휴식기 날짜가 미복약으로 기록되고 휴식기 없이 복약 간격대로 계산해요.\n\n그래도 끌까요?")) return;
   commit(applyMissedCycles(setRegimen(state, f)));
   $("cycleSettings").open = false;
 };
@@ -495,7 +552,7 @@ function renderAlertSettings() {
     label.className = "row";
     const cb = document.createElement("input");
     cb.type = "checkbox"; cb.checked = alertSettings[k.key];
-    cb.onchange = () => { alertSettings = { ...alertSettings, [k.key]: cb.checked }; saveAlertSettings(alertSettings); rescheduleAlerts(); };
+    cb.onchange = () => { alertSettings = { ...alertSettings, [k.key]: cb.checked }; saveAlertSettings(alertSettings); rescheduleAlerts(); if ($("condSettings").open && state.conditions.locked) renderConditions(); };
     label.append(k.label, cb);
     $("alertToggles").append(label);
   });
